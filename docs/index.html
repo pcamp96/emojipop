@@ -3,24 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EmojiPop: emoji shortcodes in any Windows app</title>
-<meta name="description" content="Type a colon and a few letters in any Windows app and pick an emoji from a popup at your text cursor. Free, open source, about 800 KB, and it never touches the network.">
+<title>EmojiPop: emoji shortcodes in any app on Windows and Mac</title>
+<meta name="description" content="Type a colon and a few letters in any app on Windows or Mac and pick an emoji from a popup at your text cursor. Free, open source, native, and it never touches the network.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFC42E">
 <link rel="canonical" href="https://emojipop.campanale.me/">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="EmojiPop">
-<meta property="og:title" content="EmojiPop: emoji shortcodes in any Windows app">
-<meta property="og:description" content="Type :fir in any Windows app and pick 🔥 from a popup at the cursor. Free, open source, offline, about 800 KB.">
+<meta property="og:title" content="EmojiPop: emoji shortcodes in any app on Windows and Mac">
+<meta property="og:description" content="Type :fir in any app on Windows or Mac and pick 🔥 from a popup at the cursor. Free, open source and offline.">
 <meta property="og:url" content="https://emojipop.campanale.me/">
 <meta property="og:image" content="https://emojipop.campanale.me/media/screenshot.png">
 <meta property="og:image:width" content="1436">
 <meta property="og:image:height" content="712">
 <meta property="og:image:alt" content="The EmojiPop popup open under the text :fir, listing fire, fireworks, firefighter and other matching emoji">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="EmojiPop: emoji shortcodes in any Windows app">
-<meta name="twitter:description" content="Type :fir in any Windows app and pick 🔥 from a popup at the cursor. Free, open source, offline, about 800 KB.">
+<meta name="twitter:title" content="EmojiPop: emoji shortcodes in any app on Windows and Mac">
+<meta name="twitter:description" content="Type :fir in any app on Windows or Mac and pick 🔥 from a popup at the cursor. Free, open source and offline.">
 <meta name="twitter:image" content="https://emojipop.campanale.me/media/screenshot.png">
 <meta name="twitter:image:alt" content="The EmojiPop popup open under the text :fir, listing fire, fireworks, firefighter and other matching emoji">
 
@@ -33,10 +33,10 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "EmojiPop",
-  "description": "Type a colon and a few letters in any Windows app and pick an emoji from a popup at the text cursor.",
+  "description": "Type a colon and a few letters in any app on Windows or Mac and pick an emoji from a popup at the text cursor.",
   "applicationCategory": "UtilitiesApplication",
-  "operatingSystem": "Windows 10, Windows 11",
-  "downloadUrl": "https://github.com/pcamp96/emojipop/releases/latest/download/EmojiPop-Setup.exe",
+  "operatingSystem": "Windows 10, Windows 11, macOS 13 or later",
+  "downloadUrl": "https://github.com/pcamp96/emojipop/releases/latest",
   "url": "https://emojipop.campanale.me/",
   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
   "author": { "@type": "Person", "name": "Patrick Campanale" },
@@ -265,6 +265,7 @@ h2 { font-family: var(--display); font-size: clamp(30px, 3.6vw, 40px); line-heig
 .get h2 { font-size: clamp(26px, 3vw, 32px); }
 .get p { color: var(--tile-ink-2); margin-top: 8px; }
 .get :focus-visible { outline-color: var(--tile-ink); }
+.get .get-actions { margin-top: 0; }
 
 footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 32px; }
@@ -322,17 +323,20 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
   <div class="wrap">
     <div class="hero">
       <div class="hero-text">
-        <h1>Slack-style <span class="sc">:emoji:</span> in every Windows app</h1>
+        <h1>Slack-style <span class="sc">:emoji:</span> everywhere you type</h1>
         <div>
-          <p class="lede">Type a colon and a couple of letters anywhere you write, and EmojiPop shows the matching emoji right at your text cursor. Press Enter and it's in. Free, open source and about 800&nbsp;KB.</p>
+          <p class="lede">Type a colon and a couple of letters in any app on Windows or Mac, and EmojiPop shows the matching emoji right at your text cursor. Press Enter and it's in. Free and open source.</p>
           <div class="actions">
-            <a class="btn btn-primary" href="https://github.com/pcamp96/emojipop/releases/latest/download/EmojiPop-Setup.exe">
+            <a class="btn btn-primary" data-os="win" href="https://github.com/pcamp96/emojipop/releases/latest/download/EmojiPop-Setup.exe">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
               Download for Windows
             </a>
-            <a class="btn btn-secondary" href="https://github.com/pcamp96/emojipop">View on GitHub</a>
+            <a class="btn btn-secondary" data-os="mac" href="https://github.com/pcamp96/emojipop/releases/latest/download/EmojiPop.dmg">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+              Download for Mac
+            </a>
           </div>
-          <p class="meta">Windows 10 and 11, x64. Installs for your user only, no admin prompt.</p>
+          <p class="meta">Windows 10 and 11, x64 and ARM · Apple Silicon Macs, macOS 13 or later</p>
         </div>
       </div>
       <figure class="demo">
@@ -408,12 +412,12 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
           <dd>Choose a default skin tone and every hand and person emoji that supports one uses it.</dd>
         </div>
         <div>
-          <dt>Tray icon and Settings</dt>
-          <dd>Turn it off and on, change the skin tone, choose whether it starts with Windows, and manage the apps it skips.</dd>
+          <dt>Tray or menu bar, plus Settings</dt>
+          <dd>Turn it off and on, change the skin tone, choose whether it starts when you sign in, and manage the apps it skips.</dd>
         </div>
         <div>
-          <dt>A proper installer</dt>
-          <dd>Installs for your user with no admin prompt, adds a Start menu shortcut, can start with Windows, and uninstalls cleanly.</dd>
+          <dt>Easy to set up</dt>
+          <dd>On Windows, an installer with no admin prompt that uninstalls cleanly. On a Mac, drag it to Applications and a welcome window walks you through two permissions.</dd>
         </div>
       </dl>
     </div>
@@ -444,13 +448,13 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
         <h2>Offline, tiny and open source</h2>
       </div>
       <dl class="figures">
-        <div><dt>~800 KB</dt><dd>One native Rust app. No runtime, no framework, nothing else to install.</dd></div>
+        <div><dt>Native</dt><dd>Rust on Windows, Swift on the Mac. No runtime, no framework, nothing else to install.</dd></div>
         <div><dt>0</dt><dd>Network connections. No telemetry, no account, no update pings.</dd></div>
         <div><dt>GPL-3.0</dt><dd>Free software. Read, build or change the source on GitHub.</dd></div>
       </dl>
       <div class="prose">
-        <p>EmojiPop watches for a colon so it can show the popup, and that's all it does with your typing. It never connects to the internet, and its settings and usage counts stay on your PC.</p>
-        <p>EmojiPop is Authenticode-signed by Patrick Campanale, so Windows can show who published it. The emoji themselves are drawn by Windows' own Segoe UI Emoji font, and the shortcode names come from GitHub's MIT-licensed gemoji list. <a href="https://github.com/pcamp96/emojipop">Read the source on GitHub</a>.</p>
+        <p>EmojiPop watches for a colon so it can show the popup, and that's all it does with your typing. It never connects to the internet, and its settings and usage counts stay on your computer.</p>
+        <p>EmojiPop is signed by Patrick Campanale on Windows and notarized by Apple on the Mac, so both systems can show who published it. The emoji themselves are drawn by your system's own emoji font, and the shortcode names come from GitHub's MIT-licensed gemoji list. <a href="https://github.com/pcamp96/emojipop">Read the source on GitHub</a>.</p>
       </div>
     </div>
   </section>
@@ -463,15 +467,19 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
       <div class="faq">
         <details>
           <summary>Why doesn't it work in some apps?</summary>
-          <p>Windows doesn't let a normal app see keys typed into programs running as administrator, so EmojiPop can't help in elevated windows like an admin terminal. Password fields are left alone on purpose, and it also skips anything on your exclusion list.</p>
+          <p>On Windows, a normal app can't see keys typed into programs running as administrator, so EmojiPop can't help in elevated windows like an admin terminal. On both systems, password fields are left alone on purpose, and it skips anything on your exclusion list. If an app doesn't say where its text cursor is, the popup opens at the mouse pointer instead.</p>
         </details>
         <details>
           <summary>Which shortcodes does it use?</summary>
           <p>The GitHub and Slack style names from <a href="https://github.com/github/gemoji">gemoji</a>, about 1,870 emoji in all. Most aliases work, so <span class="sc">:+1:</span> and <span class="sc">:thumbsup:</span> both give you <span class="e">👍</span>. Search also matches the middle of names and tags, so you don't need to remember the exact one.</p>
         </details>
         <details>
-          <summary>Which versions of Windows does it run on?</summary>
-          <p>Windows 10 and Windows 11, 64-bit (x64).</p>
+          <summary>What does it run on?</summary>
+          <p>Windows 10 and Windows 11, on regular x64 PCs and natively on Windows on ARM (Snapdragon) PCs; the same installer picks the right one. On the Mac, any Apple Silicon Mac (M1 or later) with macOS 13 Ventura or later. Intel Macs aren't supported.</p>
+        </details>
+        <details>
+          <summary>Why does the Mac version ask for permissions?</summary>
+          <p>macOS asks you to allow Input Monitoring so EmojiPop can notice the letters after a colon, and Accessibility so it can find your text cursor and type the emoji you pick. The welcome window opens the right page in System Settings and ticks each one off as you allow it.</p>
         </details>
         <details>
           <summary>Is it free?</summary>
@@ -485,12 +493,18 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
     <div class="get">
       <div>
         <h2>Get EmojiPop</h2>
-        <p>Windows 10 and 11, x64. Free and open source.</p>
+        <p>Free and open source for Windows and Mac</p>
       </div>
-      <a class="btn btn-primary" href="https://github.com/pcamp96/emojipop/releases/latest/download/EmojiPop-Setup.exe">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
-        Download for Windows
-      </a>
+      <div class="actions get-actions">
+        <a class="btn btn-primary" data-os="win" href="https://github.com/pcamp96/emojipop/releases/latest/download/EmojiPop-Setup.exe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          Download for Windows
+        </a>
+        <a class="btn btn-secondary" data-os="mac" href="https://github.com/pcamp96/emojipop/releases/latest/download/EmojiPop.dmg">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          Download for Mac
+        </a>
+      </div>
     </div>
   </div>
 </main>
@@ -510,6 +524,17 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
 </footer>
 
 <script>
+(function () {
+  // On a Mac, lead with the Mac download.
+  var ua = navigator.userAgent;
+  if (!/Macintosh|Mac OS X/.test(ua) || /iPhone|iPad/.test(ua)) return;
+  document.querySelectorAll('a[data-os="mac"]').forEach(function (m) {
+    var w = m.parentNode.querySelector('a[data-os="win"]');
+    m.className = 'btn btn-primary';
+    w.className = 'btn btn-secondary';
+    m.parentNode.insertBefore(m, w);
+  });
+})();
 (function () {
   var v = document.getElementById('demo');
   var b = document.getElementById('demo-toggle');

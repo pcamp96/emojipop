@@ -1,6 +1,6 @@
 # EmojiPop
 
-Type `:` and a few letters anywhere in Windows, then pick an emoji from a popup at the cursor.
+Type `:` and a few letters in any app on Windows or macOS, then pick an emoji from a popup at the cursor.
 
 ![Typing ":fir" in a text field opens a popup listing fire, fireworks, firefighter and more](assets/screenshot.png)
 
@@ -9,9 +9,11 @@ Type `:` and a few letters anywhere in Windows, then pick an emoji from a popup 
 - A colon right after a letter or digit never triggers, so `12:30` and `http://` are left alone.
 - Emoji you use often move up the list.
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord and x.com are skipped
-  by default; add any app (`slack.exe`) or website (`example.com`) in Settings.
-- Lives in the notification area. Click the icon for Settings: on/off, skin tone, how many letters before
-  suggestions appear, start with Windows, and the list of skipped apps and sites.
+  by default; add any app or website (`example.com`) in Settings.
+- Lives in the notification area on Windows and the menu bar on the Mac. Settings: on/off, skin tone, how many
+  letters before suggestions appear, start at sign-in, and the list of skipped apps and sites.
+- Native on both: Rust and Win32 on Windows (x64 and ARM64), Swift and AppKit on Apple Silicon Macs. Small, free,
+  open source, and it never connects to the internet.
 
 **Website:** [emojipop.campanale.me](https://emojipop.campanale.me)
 
@@ -22,7 +24,7 @@ Type `:` and a few letters anywhere in Windows, then pick an emoji from a popup 
 
 </details>
 
-## Install
+## Install on Windows
 
 Download **EmojiPop-Setup.exe** from [Releases](https://github.com/pcamp96/emojipop/releases/latest) and run it.
 It installs for your user only (no admin prompt), adds a Start menu shortcut and can start EmojiPop when you sign in.
@@ -34,7 +36,16 @@ The installer and app are signed by Patrick Campanale. Each release also has the
 
 Settings live in `%APPDATA%\EmojiPop\settings.json`.
 
-## Command line
+## Install on a Mac
+
+Download **EmojiPop.dmg** from [Releases](https://github.com/pcamp96/emojipop/releases/latest), drag EmojiPop to
+Applications and open it. A welcome window walks you through the two permissions it needs (Accessibility and
+Input Monitoring). Needs an Apple Silicon Mac (M1 or later) and macOS 13 or later. The app is signed by
+Patrick Campanale and notarized by Apple.
+
+Everything Mac-specific (permissions, settings, limits, how it's built) is in [macos/README.md](macos/README.md).
+
+## Windows command line
 
 | | |
 |---|---|
@@ -45,7 +56,9 @@ Settings live in `%APPDATA%\EmojiPop\settings.json`.
 Set the environment variable `EMOJIPOP_LOG=1` before starting it to log why an app or site was skipped to
 `%TEMP%\emojipop.log`.
 
-## How it works
+## How it works on Windows
+
+The Mac version's internals are described in [macos/README.md](macos/README.md#how-it-works).
 
 | Piece | File |
 |---|---|
@@ -63,14 +76,16 @@ Unicode key events. Our own injected keys carry a marker so the hook ignores the
 
 EmojiPop never connects to the internet.
 
-## Limits
+## Limits on Windows
 
 - Windows doesn't let an unelevated app see keys typed into apps running as administrator, so EmojiPop does nothing there.
 - If an app exposes no caret position at all, the popup appears at the mouse pointer.
 - Password fields and other apps that enable secure input are unaffected by design.
 - Website detection reads the address bar of Chrome, Edge, Firefox, Brave, Vivaldi, Opera, Arc and similar browsers.
 
-## Build
+## Build for Windows
+
+For the Mac app, see [macos/README.md](macos/README.md#build).
 
 ```sh
 cargo test
@@ -94,5 +109,5 @@ EmojiPop is free software under the [GNU General Public License v3.0 or later](L
 ## Credits
 
 Emoji names and keywords come from [gemoji](https://github.com/github/gemoji) (MIT, see
-[data/GEMOJI-LICENSE](data/GEMOJI-LICENSE)). The emoji themselves are drawn by Windows' Segoe UI Emoji;
+[data/GEMOJI-LICENSE](data/GEMOJI-LICENSE)). The emoji themselves are drawn by the system font (Segoe UI Emoji on Windows, Apple Color Emoji on the Mac);
 no emoji artwork is bundled.
