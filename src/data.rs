@@ -54,13 +54,14 @@ pub fn is_shortcode_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '+' || c == '-'
 }
 
-/// How well one shortcode name matches the query: exact, prefix, word after `_`/`-`, contains.
-fn alias_score(a: &str, q: &str) -> i32 {
+/// How well one shortcode name matches the query: exact, prefix, word after a separator, contains.
+/// Built-in aliases split words on `_`; the user's own names also on `-`.
+fn alias_score(a: &str, q: &str, seps: &[char]) -> i32 {
     if a == q {
         1000
     } else if a.starts_with(q) {
         800 - (a.len() as i32 - q.len() as i32).min(100)
-    } else if a.split(['_', '-']).skip(1).any(|part| part.starts_with(q)) {
+    } else if a.split(seps).skip(1).any(|part| part.starts_with(q)) {
         600 - (a.len() as i32).min(100)
     } else if q.len() >= 3 && a.contains(q) {
         200
@@ -72,7 +73,7 @@ fn alias_score(a: &str, q: &str) -> i32 {
 fn score(e: &Emoji, q: &str) -> i32 {
     let mut best = 0;
     for a in &e.aliases {
-        best = best.max(alias_score(a, q));
+        best = best.max(alias_score(a, q, &['_']));
     }
     if best < 500 {
         for t in &e.tags {
@@ -123,7 +124,7 @@ pub fn search_custom(
         .iter()
         .enumerate()
         .filter_map(|(i, c)| {
-            let s = alias_score(&c.name, query);
+            let s = alias_score(&c.name, query, &['_', '-']);
             (s > 0).then(|| {
                 let used = usage.get(&c.usage_key()).copied().unwrap_or(0).min(40) as i32;
                 (s + used * 8, i)

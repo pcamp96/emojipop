@@ -48,7 +48,8 @@ settings files load unchanged.
   `.jpg`. Allowed: `.png`, `.jpg`, `.jpeg`, `.gif`. Reject files over 10 MB with a clear message.
 - If the name is taken by another file, add `-2`, `-3`… before the extension.
 - Renaming a custom entry does not need to rename its file.
-- Removing an entry deletes its file from `images/` if no other entry uses it.
+- Removing an entry deletes its file from `images/` if no other entry uses it. Its `custom:<name>` usage
+  count stays (harmless, and it comes back if the name is added again).
 - An entry whose file is missing still shows in Settings (marked missing) but never in the popup.
 
 ## Matching and ranking
@@ -94,6 +95,11 @@ Image clipboard content, so the most apps accept it:
   (`com.compuserve.gif`, `public.png`, `public.jpeg`) and `public.tiff` of the first frame.
 
 Apps that don't accept pasted images (plain text boxes) just get nothing; that's expected and documented.
+
+Mac exception: Safari, Safari Technology Preview and Orion insert nothing when `public.file-url` is on the
+pasteboard, so for them the item leaves the file URL out (the raw GIF data keeps the animation). Chrome on
+the Mac only inserts a pasted image where the page handles pasting itself (Gmail, Slack); that's browser
+behavior, not ours.
 
 ## Skipped apps and sites
 
