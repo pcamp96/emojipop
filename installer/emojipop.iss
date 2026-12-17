@@ -23,8 +23,9 @@ DisableProgramGroupPage=yes
 DisableReadyPage=yes
 DisableWelcomePage=no
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+; One installer for both: native arm64 build on Windows on ARM, x64 everywhere else.
+ArchitecturesAllowed=x64compatible or arm64
+ArchitecturesInstallIn64BitMode=x64compatible or arm64
 MinVersion=10.0.14393
 OutputDir=..\dist
 OutputBaseFilename=EmojiPop-Setup
@@ -53,7 +54,10 @@ FinishedLabel=EmojiPop is installed and lives in the notification area by the cl
 Name: startup; Description: "Start EmojiPop when I sign in to Windows"
 
 [Files]
-Source: "..\dist\EmojiPop.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\EmojiPop.exe"; DestDir: "{app}"; Check: not IsArm64; Flags: ignoreversion
+Source: "..\dist\EmojiPop-arm64.exe"; DestDir: "{app}"; DestName: "EmojiPop.exe"; Check: IsArm64; Flags: ignoreversion
+; Same file again, only for PrepareToInstall to run its --quit.
+Source: "..\dist\EmojiPop-arm64.exe"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\EmojiPop"; Filename: "{app}\EmojiPop.exe"; Comment: "Type :name to insert an emoji anywhere"
@@ -83,8 +87,9 @@ begin
   Result := '';
   { Close a running copy so its exe can be replaced. Use the new exe's --quit:
     an older installed copy may not understand it and would start instead. }
-  ExtractTemporaryFile('EmojiPop.exe');
-  Exe := ExpandConstant('{tmp}\EmojiPop.exe');
+  if IsArm64 then Exe := 'EmojiPop-arm64.exe' else Exe := 'EmojiPop.exe';
+  ExtractTemporaryFile(Exe);
+  Exe := ExpandConstant('{tmp}\') + Exe;
   Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   { Last resort if it didn't close within --quit's 5 seconds. }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM EmojiPop.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);

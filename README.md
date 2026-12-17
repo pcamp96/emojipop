@@ -26,10 +26,11 @@ Type `:` and a few letters anywhere in Windows, then pick an emoji from a popup 
 
 Download **EmojiPop-Setup.exe** from [Releases](https://github.com/pcamp96/emojipop/releases/latest) and run it.
 It installs for your user only (no admin prompt), adds a Start menu shortcut and can start EmojiPop when you sign in.
-Uninstall it from **Settings › Apps** like anything else. Windows 10 (1607) or later, x64.
+Uninstall it from **Settings › Apps** like anything else. Windows 10 (1607) or later, on x64 or ARM64: the same
+installer puts the native ARM64 build on Windows on ARM PCs (Snapdragon and other Copilot+ PCs).
 
-The installer and app are signed by Patrick Campanale. Each release also has the bare `EmojiPop.exe` if you'd
-rather not install anything.
+The installer and app are signed by Patrick Campanale. Each release also has the bare `EmojiPop.exe` (x64) and
+`EmojiPop-arm64.exe` if you'd rather not install anything.
 
 Settings live in `%APPDATA%\EmojiPop\settings.json`.
 
@@ -74,10 +75,12 @@ EmojiPop never connects to the internet.
 ```sh
 cargo test
 cargo build --release              # target/release/emojipop.exe
-UNSIGNED=1 scripts/release.sh      # dist/EmojiPop.exe and dist/EmojiPop-Setup.exe, unsigned
+UNSIGNED=1 scripts/release.sh      # dist/EmojiPop.exe, EmojiPop-arm64.exe and EmojiPop-Setup.exe, unsigned
 scripts/release.sh                 # the same, signed with Azure Trusted Signing
 ```
 
+The ARM64 build needs `rustup target add aarch64-pc-windows-msvc` and the Visual Studio "MSVC ARM64 build tools"
+component. CI builds and tests both architectures natively ([.github/workflows/windows.yml](.github/workflows/windows.yml)).
 The installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
 Signing needs `az login`, Java, [jsign](https://ebourg.github.io/jsign/) and `scripts/signing.local.env`
 (copy `signing.example.env`). `scripts/make_icon.py` and `scripts/make_installer_art.py` redraw the artwork.
