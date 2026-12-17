@@ -150,6 +150,8 @@ fn with_engine<R>(f: impl FnOnce(&mut Engine, &Ctx) -> R) -> R {
             custom,
             // In a skipped app or site only the user's own shortcuts are offered.
             builtin: !crate::context::BLOCKED.load(Ordering::Relaxed),
+            hidden: &s.hidden,
+            trigger: s.trigger_char(),
         };
         ENGINE.with_borrow_mut(|e| {
             let r = f(e, &ctx);

@@ -33,6 +33,45 @@ pub struct Settings {
     pub last_update_check: u64,
     /// Newest version the user was already notified about.
     pub notified_version: String,
+    /// First aliases of built-in emoji the user hid from suggestions, sorted and unique.
+    #[serde(deserialize_with = "sorted_unique")]
+    pub hidden: Vec<String>,
+    /// The character that starts (and, typed again, completes) a shortcode: one of `TRIGGERS`.
+    #[serde(deserialize_with = "valid_trigger")]
+    pub trigger: String,
+}
+
+/// Trigger characters offered in Settings, with their names. Never a character a name can contain.
+pub const TRIGGERS: [(char, &str); 4] = [(':', "Colon"), (';', "Semicolon"), ('\\', "Backslash"), ('`', "Backtick")];
+
+fn valid_trigger<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let s = String::deserialize(d)?;
+    let ok = s.chars().count() == 1 && TRIGGERS.iter().any(|(c, _)| s.starts_with(*c));
+    Ok(if ok { s } else { ":".into() })
+}
+
+fn sorted_unique<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let mut v: Vec<String> = Vec::deserialize(d)?;
+    v.sort();
+    v.dedup();
+    Ok(v)
+}
+
+impl Settings {
+    pub fn trigger_char(&self) -> char {
+        self.trigger.chars().next().filter(|c| TRIGGERS.iter().any(|(t, _)| t == c)).unwrap_or(':')
+    }
+
+    /// Hides or shows a built-in emoji by its first alias, keeping the list sorted.
+    pub fn set_hidden(&mut self, name: &str, hide: bool) {
+        match (self.hidden.binary_search_by(|h| h.as_str().cmp(name)), hide) {
+            (Err(i), true) => self.hidden.insert(i, name.to_owned()),
+            (Ok(i), false) => {
+                self.hidden.remove(i);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// One of "your shortcuts": a name plus exactly one of emoji, text or image.
@@ -46,6 +85,9 @@ pub struct Custom {
     /// File name inside the images folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Expand as soon as the name is typed as a word, without the trigger (like TextExpander).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub expand: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,8 +122,7 @@ pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 /// `:LoL:` -> `lol`. `None` if empty, too long or has characters a shortcode can't have.
 pub fn normalize_name(raw: &str) -> Option<String> {
     let t = raw.trim();
-    let t = t.strip_prefix(':').unwrap_or(t);
-    let t = t.strip_suffix(':').unwrap_or(t);
+    let t = t.trim_matches(|c| TRIGGERS.iter().any(|(t, _)| *t == c));
     let n = t.to_lowercase();
     (!n.is_empty() && n.chars().count() <= MAX_NAME && n.chars().all(crate::data::is_shortcode_char))
         .then_some(n)
@@ -131,6 +172,8 @@ impl Default for Settings {
             update_check: None,
             last_update_check: 0,
             notified_version: String::new(),
+            hidden: Vec::new(),
+            trigger: ":".into(),
         }
     }
 }
@@ -305,6 +348,43 @@ mod tests {
         assert_eq!((back.update_check, back.last_update_check, back.notified_version.as_str()), (Some(true), 1766000000, "0.4.2"));
         let json = serde_json::to_string(&Settings::default()).unwrap();
         assert!(json.contains(r#""update_check":null"#));
+    }
+
+    #[test]
+    fn trigger_setting() {
+        assert_eq!(Settings::default().trigger_char(), ':');
+        let s: Settings = serde_json::from_str(r#"{"trigger":";"}"#).unwrap();
+        assert_eq!(s.trigger_char(), ';');
+        for bad in ["\"a\"", "\"::\"", "\"\"", "\"-\"", "5"] {
+            let s: Result<Settings, _> = serde_json::from_str(&format!("{{\"trigger\":{bad}}}"));
+            assert_eq!(s.map(|s| s.trigger_char()).unwrap_or(':'), ':', "{bad}");
+        }
+        assert_eq!(normalize_name(";lol;").as_deref(), Some("lol"));
+    }
+
+    #[test]
+    fn expand_round_trip() {
+        let s: Settings = serde_json::from_str(r#"{"custom":[{"name":"kkem","text":"a@b.c","expand":true},{"name":"lol","emoji":"😂"}]}"#).unwrap();
+        assert!(s.custom[0].expand);
+        assert!(!s.custom[1].expand);
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""expand":true"#));
+        assert_eq!(json.matches("expand").count(), 1);
+    }
+
+    #[test]
+    fn hidden_list() {
+        let s: Settings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(s.hidden.is_empty());
+        let mut s: Settings = serde_json::from_str(r#"{"hidden":["tada","joy","tada"]}"#).unwrap();
+        assert_eq!(s.hidden, ["joy", "tada"]);
+        s.set_hidden("fire", true);
+        s.set_hidden("joy", true);
+        s.set_hidden("tada", false);
+        s.set_hidden("nope", false);
+        assert_eq!(s.hidden, ["fire", "joy"]);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.hidden, ["fire", "joy"]);
     }
 
     #[test]

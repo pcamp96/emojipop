@@ -5,10 +5,12 @@
 //! `EmojiPop.exe --background` starts it without opening anything (used at sign-in).
 //! `EmojiPop.exe --quit` closes a running copy and waits for it to exit (used by the installer).
 
+mod browser;
 mod caret;
 mod clipboard;
 mod context;
 mod data;
+mod emojidraw;
 mod engine;
 mod hook;
 mod image;
@@ -84,7 +86,7 @@ fn main() {
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let windows = [shortcuts_ui::dialog_hwnd(), shortcuts_ui::list_hwnd(), settings_ui::hwnd()];
+            let windows = [shortcuts_ui::dialog_hwnd(), shortcuts_ui::list_hwnd(), settings_ui::hwnd(), browser::hwnd()];
             if windows.into_iter().flatten().any(|w| IsDialogMessageW(w, &msg).as_bool()) {
                 continue;
             }

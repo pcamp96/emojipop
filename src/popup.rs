@@ -323,6 +323,7 @@ fn show(ui: &mut Ui) {
 }
 
 fn render(ui: &mut Ui) {
+    let trigger = crate::settings::get().lock().unwrap().trigger_char();
     unsafe {
         if ui.target.is_none() {
             let props = D2D1_RENDER_TARGET_PROPERTIES::default();
@@ -424,7 +425,7 @@ fn render(ui: &mut Ui) {
             }
             // The shortcode, with the typed part emphasized.
             let q = ui.snap.query.as_str();
-            let label = format!(":{}:", row.label());
+            let label = format!("{t}{}{t}", row.label(), t = trigger);
             let wide: Vec<u16> = label.encode_utf16().collect();
             let left = PAD + 48.0;
             if let Ok(layout) = ui.dw.CreateTextLayout(&wide, &ui.label_fmt, WIDTH - left - PAD - 8.0, ROW) {

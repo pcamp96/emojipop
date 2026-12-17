@@ -11,11 +11,16 @@ Type `:` and a few letters in any app on Windows or macOS, then pick an emoji fr
 - **Your own shortcuts:** give any emoji your own name (`:lol` for 😂, the built-in names keep working), save
   text snippets (`:shrug` for `¯\_(ツ)_/¯`, or a whole email sign-off), and add your own PNG, JPG or GIF images
   (`:partyparrot`). They show above the built-in emoji. See [Your shortcuts](#your-shortcuts).
+- **Text expansion:** mark a shortcut to expand as soon as you type its name, no colon needed, like a text
+  expander. Type `kkem` and get your email address.
+- **Browse emoji:** a window with every emoji and its names, searchable and grouped by category. Copy one, give
+  it your own name, or hide the ones you never want suggested. See [Browse and hide emoji](#browse-and-hide-emoji).
+- Don't like the colon? Start suggestions with `;`, `\` or `` ` `` instead.
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord and x.com are skipped
   by default; add any app or website (`example.com`) in Settings.
 - Lives in the notification area on Windows and the menu bar on the Mac. Settings: on/off, skin tone, how many
-  letters before suggestions appear, start at sign-in, the list of skipped apps and sites, and an optional
-  once-a-day update check.
+  letters before suggestions appear, the trigger key, start at sign-in, the list of skipped apps and sites, and
+  an optional once-a-day update check.
 - Native on both: Rust and Win32 on Windows (x64 and ARM64), Swift and AppKit on Apple Silicon Macs. Small, free
   and open source. No telemetry and no account; the only thing it ever downloads is the update check, if you say
   yes to it. See [Updates](#updates).
@@ -66,6 +71,21 @@ Pasting puts your snippet or image on the clipboard for a moment, then puts back
 keeps it out of clipboard history). Your shortcuts also work in apps and sites that EmojiPop otherwise skips,
 like Slack; turn that off with **Use my shortcuts in skipped apps and sites**.
 
+### Text expansion
+
+Tick **Expand as soon as I type the name** on a shortcut and it works like a text expander: type the name as
+its own word and it's replaced right away, no colon and no popup. Name a shortcut `kkem` with your email
+address as its text, and typing `kkem` puts in the address. It only fires at the start of a word, so
+`skkem` and `x-kkem` stay as typed. Pick names you'd never type by accident.
+
+## Browse and hide emoji
+
+Choose **Browse emoji…** in the tray or menu bar menu, or in Settings, to see every emoji with its names and
+tags. Search by any word (`fire`, `party`), or pick a category. Select one to copy it, give it your own name
+(**Add a name…**), or **Hide from suggestions** so it never shows up in the popup again. Hidden emoji are
+listed under **Hidden** in the category menu; bring one back with **Show in suggestions**, or all of them with
+**Show all again**.
+
 ## Updates
 
 EmojiPop asks once whether it may check for updates. If you say yes, it fetches
@@ -106,6 +126,7 @@ The Mac version's internals are described in [macos/README.md](macos/README.md#h
 | Shortcode search and skin tones | [src/data.rs](src/data.rs) |
 | Your shortcuts: settings, paste with clipboard restore, image decoding (WIC) | [src/settings.rs](src/settings.rs), [src/clipboard.rs](src/clipboard.rs), [src/image.rs](src/image.rs) |
 | Your shortcuts window and Add/Edit dialog | [src/shortcuts_ui.rs](src/shortcuts_ui.rs) |
+| Browse emoji window, and color emoji in ordinary windows (Direct2D into a GDI DC) | [src/browser.rs](src/browser.rs), [src/emojidraw.rs](src/emojidraw.rs) |
 | Update check: WinHTTP request, version compare, signed installer download | [src/update.rs](src/update.rs) |
 | Installer (Inno Setup) | [installer/emojipop.iss](installer/emojipop.iss) |
 

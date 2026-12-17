@@ -404,7 +404,7 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
         </div>
         <div>
           <dt>The names you already know</dt>
-          <dd>About 1,870 emoji with the GitHub and Slack style shortcodes from gemoji, like <span class="sc">:thumbsup:</span>, <span class="sc">:+1:</span> and <span class="sc">:joy:</span>.</dd>
+          <dd>About 1,870 emoji with the GitHub and Slack style shortcodes from gemoji, like <span class="sc">:thumbsup:</span>, <span class="sc">:+1:</span> and <span class="sc">:joy:</span>. Forgot one? Browse them all by picture, and hide any you never want suggested.</dd>
         </div>
         <div>
           <dt>Your regulars move up</dt>
@@ -416,7 +416,7 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
         </div>
         <div>
           <dt>Tray or menu bar, plus Settings</dt>
-          <dd>Turn it off and on, change the skin tone, choose whether it starts when you sign in, and manage the apps it skips.</dd>
+          <dd>Turn it off and on, pick the skin tone and the key that starts suggestions (<span class="sc">:</span> or <span class="sc">;</span>, <span class="sc">\</span>, <span class="sc">`</span>), choose whether it starts when you sign in, and manage the apps it skips.</dd>
         </div>
         <div>
           <dt>Easy to set up</dt>
@@ -432,12 +432,13 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
         <h2>Your own names, snippets and GIFs</h2>
         <p>Give any emoji the name you'd actually type, save the text you type every day, or add your own PNG, JPG and GIF images. Your shortcuts show up first, and the built-in names keep working.</p>
         <p>Images are pasted as the original file, so Slack, Discord, Teams and web apps get the GIF with its animation. Whatever you had copied comes back afterwards.</p>
+        <p>Mark a shortcut to expand on its own and it works like a text expander: type <span class="sc">kkem</span> and your email address appears, no colon needed.</p>
       </div>
       <div>
         <ul class="skiplist" aria-label="Examples of your own shortcuts">
           <li><span class="name"><span class="sc">:lol</span> &rarr; <span class="e">😂</span></span><span class="kind">emoji</span></li>
           <li><span class="name"><span class="sc">:shrug</span> &rarr; ¯\_(ツ)_/¯</span><span class="kind">text</span></li>
-          <li><span class="name"><span class="sc">:sig</span> &rarr; your email sign-off</span><span class="kind">text</span></li>
+          <li><span class="name"><span class="sc">kkem</span> &rarr; your email address</span><span class="kind">expands</span></li>
           <li><span class="name"><span class="sc">:partyparrot</span> &rarr; your GIF</span><span class="kind">image</span></li>
         </ul>
         <p class="skiplist-cap">Added in Settings, under Your shortcuts</p>
@@ -475,7 +476,7 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
         <div><dt>GPL-3.0</dt><dd>Free software. Read, build or change the source on GitHub.</dd></div>
       </dl>
       <div class="prose">
-        <p>EmojiPop watches for a colon so it can show the popup, and that's all it does with your typing. Its settings and usage counts stay on your computer. The only thing it ever downloads is an update check, and only if you say yes when it asks: once a day it fetches one small file from this site that names the latest version, and sends nothing about you.</p>
+        <p>EmojiPop watches for a colon so it can show the popup, and for the names of any shortcuts you set to expand. That's all it does with your typing, and it never stores or sends what you type. Its settings and usage counts stay on your computer. The only thing it ever downloads is an update check, and only if you say yes when it asks: once a day it fetches one small file from this site that names the latest version, and sends nothing about you.</p>
         <p>EmojiPop is signed by Patrick Campanale on Windows and notarized by Apple on the Mac, so both systems can show who published it. The emoji themselves are drawn by your system's own emoji font, and the shortcode names come from GitHub's MIT-licensed gemoji list. <a href="https://github.com/pcamp96/emojipop">Read the source on GitHub</a>.</p>
       </div>
     </div>
@@ -498,6 +499,14 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
         <details>
           <summary>Can I add my own emoji or GIFs?</summary>
           <p>Yes. In Settings, open Your shortcuts and add a name for any emoji, a piece of text, or a PNG, JPG or GIF up to 10 MB. Text and images are pasted, so an image works anywhere you can paste a picture; plain text boxes can't take one. EmojiPop keeps a copy of each image next to its settings, on your computer only.</p>
+        </details>
+        <details>
+          <summary>Can I stop an emoji from being suggested?</summary>
+          <p>Yes. Open Browse emoji from the menu or Settings, pick the emoji and choose Hide from suggestions. It stays in the browser under Hidden, so you can bring it back any time.</p>
+        </details>
+        <details>
+          <summary>Can I use a different key instead of the colon?</summary>
+          <p>Yes. In Settings, pick the semicolon, backslash or backtick under Start suggestions with. Your shortcuts and the full-name trick (<span class="sc">;tada;</span>) follow the key you choose.</p>
         </details>
         <details>
           <summary>What does it run on?</summary>

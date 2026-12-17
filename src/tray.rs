@@ -17,6 +17,7 @@ const ID_ENABLED: usize = 1;
 const ID_SETTINGS: usize = 2;
 const ID_QUIT: usize = 3;
 const ID_UPDATE: usize = 4;
+const ID_BROWSE: usize = 5;
 /// The update check found a newer version (posted by `update::check`).
 const WM_APP_UPDATE_FOUND: u32 = WM_APP + 32;
 /// The answer to the ask-once dialog: wparam 1 = yes.
@@ -155,6 +156,7 @@ fn show_menu(hwnd: HWND) {
         }
         let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, w!("Settings…"));
         let _ = SetMenuDefaultItem(menu, ID_SETTINGS as u32, 0);
+        let _ = AppendMenuW(menu, MF_STRING, ID_BROWSE, w!("Browse emoji…"));
         let _ = AppendMenuW(menu, checked(enabled), ID_ENABLED, w!("Enabled"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, w!("Quit EmojiPop"));
@@ -177,6 +179,7 @@ fn show_menu(hwnd: HWND) {
                 crate::settings_ui::notify_changed();
             }
             ID_UPDATE => install_update(),
+            ID_BROWSE => crate::browser::show(),
             ID_QUIT => {
                 let _ = DestroyWindow(hwnd);
             }

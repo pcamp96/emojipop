@@ -83,6 +83,10 @@ pub struct Engine {
     min_query: usize,
     /// Increments for every new `:` so the UI knows when to find the caret again.
     pub token: u64,
+    /// The word being typed outside a token, for text expansion.
+    word: String,
+    /// The current word didn't start at a word boundary (`skkem`), so it can't expand.
+    word_blocked: bool,
 }
 
 pub struct Ctx<'a> {
@@ -94,6 +98,10 @@ pub struct Ctx<'a> {
     pub custom: &'a [Custom],
     /// False in skipped apps: only the user's shortcuts are offered.
     pub builtin: bool,
+    /// First aliases of the emoji the user hid, sorted.
+    pub hidden: &'a [String],
+    /// The character that starts and completes a shortcode (`:` by default).
+    pub trigger: char,
 }
 
 impl Engine {
@@ -125,11 +133,35 @@ impl Engine {
             let custom = data::search_custom(ctx.custom, &self.query, ctx.usage, MAX_ROWS);
             self.matches.extend(custom.into_iter().map(Hit::Custom));
             if ctx.builtin && self.matches.len() < MAX_ROWS {
-                let rest = data::search(ctx.db, &self.query, ctx.usage, MAX_ROWS - self.matches.len());
+                let rest = data::search(ctx.db, &self.query, ctx.usage, ctx.hidden, MAX_ROWS - self.matches.len());
                 self.matches.extend(rest.into_iter().map(Hit::Emoji));
             }
         }
         self.sel = 0;
+    }
+
+    fn new_word(&mut self) {
+        self.word.clear();
+        self.word_blocked = false;
+    }
+
+    /// A word char typed outside a token: expands one of the user's shortcuts marked `expand` when
+    /// the word now equals its name.
+    fn expand(&mut self, c: char, ctx: &Ctx) -> Option<Commit> {
+        if self.word_blocked {
+            return None;
+        }
+        self.word.push(c.to_ascii_lowercase());
+        if self.word.chars().count() > crate::settings::MAX_NAME {
+            self.word_blocked = true;
+            return None;
+        }
+        let i = ctx.custom.iter().position(|x| x.expand && x.name == self.word)?;
+        let typed = self.word.chars().count() - 1;
+        let mut c = self.commit(Hit::Custom(i), ctx);
+        c.backspaces = typed;
+        self.new_word();
+        Some(c)
     }
 
     fn commit(&mut self, hit: Hit, ctx: &Ctx) -> Commit {
@@ -151,6 +183,7 @@ impl Engine {
         };
         let c = Commit { backspaces: self.query.chars().count() + 1, insert, name };
         self.reset();
+        self.new_word();
         c
     }
 
@@ -188,11 +221,11 @@ impl Engine {
             }
         }
         match key {
-            Key::Char(':') => {
+            Key::Char(t) if t == ctx.trigger => {
                 if self.active && !self.query.is_empty() {
                     let hit = match ctx.custom.iter().position(|c| c.name == self.query) {
                         Some(i) => Some(Hit::Custom(i)),
-                        None if ctx.builtin => data::exact(ctx.db, &self.query).map(Hit::Emoji),
+                        None if ctx.builtin => data::exact_visible(ctx.db, &self.query, ctx.hidden).map(Hit::Emoji),
                         None => None,
                     };
                     if let Some(hit) = hit {
@@ -201,7 +234,10 @@ impl Engine {
                     // "12:30:45" or a word that isn't a shortcode: don't start a new token.
                     self.reset();
                     self.prev_word_char = true;
+                    self.word_blocked = true;
                 } else if !self.prev_word_char {
+                    self.word.clear();
+                    self.word_blocked = true;
                     self.active = true;
                     self.query.clear();
                     self.dismissed = false;
@@ -220,6 +256,13 @@ impl Engine {
             Key::Char(c) => {
                 self.reset();
                 self.prev_word_char = c.is_alphanumeric();
+                if data::is_shortcode_char(c) {
+                    if let Some(commit) = self.expand(c, ctx) {
+                        return (Swallow, Some(commit));
+                    }
+                } else {
+                    self.new_word();
+                }
             }
             Key::Backspace => {
                 if self.active {
@@ -230,9 +273,15 @@ impl Engine {
                     }
                 } else {
                     self.prev_word_char = false;
+                    if self.word.pop().is_none() {
+                        self.word_blocked = true;
+                    }
                 }
             }
-            _ => self.reset(),
+            _ => {
+                self.reset();
+                self.new_word();
+            }
         }
         (Pass, None)
     }
@@ -249,7 +298,7 @@ mod tests {
     }
 
     fn ctx(usage: &HashMap<String, u32>) -> Ctx<'_> {
-        Ctx { db: db(), usage, skin_tone: 0, min_query: 2, custom: &[], builtin: true }
+        Ctx { db: db(), usage, skin_tone: 0, min_query: 2, custom: &[], builtin: true, hidden: &[], trigger: ':' }
     }
 
     fn typ(e: &mut Engine, s: &str) -> Option<Commit> {
@@ -420,6 +469,72 @@ mod tests {
         assert_eq!(c.insert, Insert::Type("😂".into()));
         assert_eq!(c.name, "custom:lol");
         assert_eq!(c.backspaces, 3);
+    }
+
+    #[test]
+    fn other_trigger() {
+        let usage = HashMap::new();
+        let ctx = Ctx { trigger: ';', ..ctx(&usage) };
+        let mut e = Engine::default();
+        typ_ctx(&mut e, ";fir", &ctx);
+        assert!(e.visible());
+        let mut e = Engine::default();
+        assert_eq!(typ_ctx(&mut e, "ok ;tada;", &ctx).unwrap().insert, Insert::Type("🎉".into()));
+        let mut e = Engine::default();
+        typ_ctx(&mut e, ":fir", &ctx);
+        assert!(!e.visible());
+        let mut e = Engine::default();
+        typ_ctx(&mut e, "word;fir", &ctx);
+        assert!(!e.visible());
+    }
+
+    fn expanding() -> Vec<Custom> {
+        vec![
+            Custom { name: "kkem".into(), text: Some("me@example.com".into()), expand: true, ..Default::default() },
+            Custom { name: "lol".into(), emoji: Some("😂".into()), ..Default::default() },
+        ]
+    }
+
+    #[test]
+    fn text_expansion() {
+        let usage = HashMap::new();
+        let custom = expanding();
+        let ctx = Ctx { custom: &custom, ..ctx(&usage) };
+        let mut e = Engine::default();
+        let c = typ_ctx(&mut e, "hi kkem", &ctx).unwrap();
+        assert_eq!(c.insert, Insert::text("me@example.com"));
+        assert_eq!(c.backspaces, 3);
+        assert_eq!(c.name, "custom:kkem");
+        // At the very start, case-insensitive, and again right after an expansion's boundary.
+        let mut e = Engine::default();
+        assert!(typ_ctx(&mut e, "KKEM", &ctx).is_some());
+        assert!(typ_ctx(&mut e, " kkem", &ctx).is_some());
+        // Not inside a word, after a hyphen, or for entries without expand.
+        for s in ["skkem", "x-kkem", "a_kkem", "lol", "kke m"] {
+            let mut e = Engine::default();
+            assert_eq!(typ_ctx(&mut e, s, &ctx), None, "{s}");
+        }
+        // A trigger token wins: :kkem shows the popup instead.
+        let mut e = Engine::default();
+        assert_eq!(typ_ctx(&mut e, ":kkem", &ctx), None);
+        assert!(e.visible());
+    }
+
+    #[test]
+    fn hidden_emoji_not_offered() {
+        let usage = HashMap::new();
+        let hidden = vec!["joy".to_owned(), "tada".to_owned()];
+        let custom = mine();
+        let ctx = Ctx { hidden: &hidden, custom: &custom, ..ctx(&usage) };
+        let mut e = Engine::default();
+        typ_ctx(&mut e, ":jo", &ctx);
+        let joy = crate::data::exact(db(), "joy").unwrap();
+        assert!(!e.matches.contains(&Hit::Emoji(joy)));
+        let mut e = Engine::default();
+        assert_eq!(typ_ctx(&mut e, "nice :tada:", &ctx), None);
+        // The user's own shortcut to 😂 still works.
+        let mut e = Engine::default();
+        assert_eq!(typ_ctx(&mut e, ":lol:", &ctx).unwrap().insert, Insert::Type("😂".into()));
     }
 
     #[test]

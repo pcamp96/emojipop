@@ -15,7 +15,6 @@ use windows::core::*;
 
 const ID_ENABLED: i32 = 101;
 const ID_STARTUP: i32 = 102;
-const ID_TONE: i32 = 103;
 const ID_MIN: i32 = 104;
 const ID_LIST: i32 = 105;
 const ID_EDIT: i32 = 106;
@@ -29,17 +28,32 @@ const ID_RESTORE: i32 = 113;
 const ID_SHORTCUTS: i32 = 114;
 const ID_SHORTCUTS_SUMMARY: i32 = 115;
 const ID_UPDATES: i32 = 116;
+const ID_TRIGGER: i32 = 117;
+const ID_BROWSE: i32 = 118;
+const ID_TAGLINE: i32 = 119;
+/// The six skin tone swatches: ID_SWATCH + tone (0-5).
+const ID_SWATCH: i32 = 120;
 const ID_APP_MENU: usize = 1000;
 
 /// Posted to the settings window when something outside it changed a setting.
 pub const WM_APP_SYNC: u32 = WM_APP + 40;
 
-const TONES: [&str; 6] = ["Default (yellow)", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"];
+const TONES: [&str; 6] = [
+    "Default skin tone (yellow)",
+    "Light skin tone",
+    "Medium-light skin tone",
+    "Medium skin tone",
+    "Medium-dark skin tone",
+    "Dark skin tone",
+];
+const SWATCH_EMOJI: [&str; 6] = ["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"];
 const MINS: [&str; 3] = ["1 letter", "2 letters", "3 letters"];
 const W: i32 = 460;
-const H: i32 = 636;
-/// How far the exclusions and footer moved down to make room for "Your shortcuts".
-const DY: i32 = 76;
+const H: i32 = 676;
+/// How far "Your shortcuts" moved down to make room for the skin tone swatches and the trigger menu.
+const GY: i32 = 40;
+/// How far the exclusions and footer moved down to make room for "Your shortcuts" and the above.
+const DY: i32 = 76 + GY;
 
 thread_local! {
     static HWND_CELL: Cell<isize> = const { Cell::new(0) };
@@ -111,6 +125,55 @@ fn make_fonts(dpi: u32) {
     }
 }
 
+/// Marks `tone` selected: only the selected swatch is a tab stop (radio group), and all redraw.
+fn set_swatches(tone: u8) {
+    for i in 0..6u8 {
+        let h = item(ID_SWATCH + i as i32);
+        unsafe {
+            let style = GetWindowLongW(h, GWL_STYLE) as u32;
+            let style = if i == tone { style | WS_TABSTOP.0 } else { style & !WS_TABSTOP.0 };
+            SetWindowLongW(h, GWL_STYLE, style as i32);
+            let _ = InvalidateRect(Some(h), None, true);
+        }
+    }
+}
+
+/// One skin tone swatch: the waving hand in color, a ring when selected, a focus ring when focused.
+pub(crate) fn draw_swatch(di: &DRAWITEMSTRUCT, glyph: &str, selected: bool) {
+    use crate::emojidraw::{color, rect};
+    use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
+    let r = di.rcItem;
+    let focused = (di.itemState.0 & ODS_FOCUS.0) != 0 && (di.itemState.0 & ODS_NOFOCUSRECT.0) == 0;
+    let (l, t, rr, b) = (r.left as f32, r.top as f32, r.right as f32, r.bottom as f32);
+    let px = (b - t).min(rr - l);
+    unsafe {
+        let bg = GetSysColor(COLOR_WINDOW);
+        let hi = GetSysColor(COLOR_HIGHLIGHT);
+        let ink = GetSysColor(COLOR_WINDOWTEXT);
+        crate::emojidraw::paint(di.hDC, r, |c| {
+            if let Some(fill) = c.brush(color(bg, 1.0)) {
+                c.t.FillRectangle(&rect(l, t, rr, b), &fill);
+            }
+            let inset = px * 0.06;
+            let rounded = |d: f32| D2D1_ROUNDED_RECT { rect: rect(l + d, t + d, rr - d, b - d), radiusX: px * 0.22, radiusY: px * 0.22 };
+            if selected {
+                if let Some(fill) = c.brush(color(hi, 0.14)) {
+                    c.t.FillRoundedRectangle(&rounded(inset), &fill);
+                }
+                if let Some(ring) = c.brush(color(hi, 1.0)) {
+                    c.t.DrawRoundedRectangle(&rounded(inset + 1.0), &ring, (px * 0.06).max(2.0), None);
+                }
+            }
+            if focused {
+                if let Some(f) = c.brush(color(ink, 0.9)) {
+                    c.t.DrawRoundedRectangle(&rounded(0.5), &f, 1.0, None);
+                }
+            }
+            c.emoji(glyph, rect(l, t, rr, b), px * 0.56);
+        });
+    }
+}
+
 fn fill_list() {
     let list = item(ID_LIST);
     send(list, LB_RESETCONTENT, 0, 0);
@@ -126,15 +189,20 @@ fn sync() {
     send(item(ID_ENABLED), BM_SETCHECK, if st.enabled { 1 } else { 0 }, 0);
     send(item(ID_STARTUP), BM_SETCHECK, if tray::startup_enabled() { 1 } else { 0 }, 0);
     send(item(ID_UPDATES), BM_SETCHECK, if st.update_check == Some(true) { 1 } else { 0 }, 0);
-    send(item(ID_TONE), CB_SETCURSEL, st.skin_tone.min(5) as usize, 0);
+    set_swatches(st.skin_tone.min(5));
+    let t = settings::TRIGGERS.iter().position(|(c, _)| *c == st.trigger_char()).unwrap_or(0);
+    send(item(ID_TRIGGER), CB_SETCURSEL, t, 0);
     send(item(ID_MIN), CB_SETCURSEL, (st.min_chars.clamp(1, 3) - 1) as usize, 0);
     let summary = if st.custom.is_empty() {
         "Give an emoji your own name, or add text snippets and images.".to_owned()
     } else {
-        st.custom.iter().map(|c| format!(":{}:", c.name)).collect::<Vec<_>>().join("  ")
+        let t = st.trigger_char();
+        st.custom.iter().map(|c| format!("{t}{}{t}", c.name)).collect::<Vec<_>>().join("  ")
     };
     unsafe {
         let _ = SetWindowTextW(item(ID_SHORTCUTS_SUMMARY), &HSTRING::from(summary));
+        let tag = format!("Version {}. Type {} and a few letters in any app.", env!("CARGO_PKG_VERSION"), st.trigger_char());
+        let _ = SetWindowTextW(item(ID_TAGLINE), &HSTRING::from(tag));
     }
     fill_list();
 }
@@ -281,7 +349,7 @@ fn build(hwnd: HWND) {
             &format!("Version {}. Type : and a few letters in any app.", env!("CARGO_PKG_VERSION")),
             WINDOW_STYLE(0),
             none,
-            -1,
+            ID_TAGLINE,
             64,
             40,
             370,
@@ -289,25 +357,32 @@ fn build(hwnd: HWND) {
         );
 
         // General
-        control(hwnd, w!("BUTTON"), "General", group, none, -1, 16, 72, W - 32, 150);
+        control(hwnd, w!("BUTTON"), "General", group, none, -1, 16, 72, W - 32, 150 + GY);
         control(hwnd, w!("BUTTON"), "Enabled", bs | WS_GROUP, none, ID_ENABLED, 32, 96, 170, 22);
         control(hwnd, w!("BUTTON"), "Start with Windows", bs, none, ID_STARTUP, 32, 122, 170, 22);
         control(hwnd, w!("BUTTON"), "Check for updates once a day", bs, none, ID_UPDATES, 210, 96, 220, 22);
-        control(hwnd, w!("STATIC"), "Skin tone", WINDOW_STYLE(0), none, -1, 32, 156, 160, 20);
-        let tone = control(hwnd, w!("COMBOBOX"), "", combo, none, ID_TONE, 210, 152, 220, 200);
-        for t in TONES {
-            let w = wide(t);
-            send(tone, CB_ADDSTRING, 0, w.as_ptr() as isize);
+        control(hwnd, w!("STATIC"), "Skin tone", WINDOW_STYLE(0), none, -1, 32, 158, 160, 20);
+        // A radio group of owner-drawn swatches; arrows move (and select) within it.
+        for (i, name) in TONES.iter().enumerate() {
+            let first = if i == 0 { WS_GROUP } else { WINDOW_STYLE(0) };
+            let style = WINDOW_STYLE((BS_OWNERDRAW | BS_NOTIFY) as u32) | first;
+            control(hwnd, w!("BUTTON"), name, style, none, ID_SWATCH + i as i32, 210 + i as i32 * 37, 150, 34, 34);
         }
-        control(hwnd, w!("STATIC"), "Show suggestions after", WINDOW_STYLE(0), none, -1, 32, 190, 170, 20);
-        let min = control(hwnd, w!("COMBOBOX"), "", combo, none, ID_MIN, 210, 186, 220, 200);
+        control(hwnd, w!("STATIC"), "Show suggestions after", WINDOW_STYLE(0) | WS_GROUP, none, -1, 32, 200, 170, 20);
+        let min = control(hwnd, w!("COMBOBOX"), "", combo, none, ID_MIN, 210, 196, 220, 200);
         for t in MINS {
             let w = wide(t);
             send(min, CB_ADDSTRING, 0, w.as_ptr() as isize);
         }
+        control(hwnd, w!("STATIC"), "Start suggestions with", WINDOW_STYLE(0), none, -1, 32, 234, 170, 20);
+        let trig = control(hwnd, w!("COMBOBOX"), "", combo, none, ID_TRIGGER, 210, 230, 220, 200);
+        for (c, name) in settings::TRIGGERS {
+            let w = wide(&format!("{c}  {name}"));
+            send(trig, CB_ADDSTRING, 0, w.as_ptr() as isize);
+        }
 
         // Your shortcuts
-        control(hwnd, w!("BUTTON"), "Your shortcuts", group, none, -1, 16, 234, W - 32, 64);
+        control(hwnd, w!("BUTTON"), "Your shortcuts", group, none, -1, 16, 234 + GY, W - 32, 64);
         control(
             hwnd,
             w!("STATIC"),
@@ -316,11 +391,12 @@ fn build(hwnd: HWND) {
             none,
             ID_SHORTCUTS_SUMMARY,
             32,
-            262,
-            276,
+            262 + GY,
+            168,
             20,
         );
-        control(hwnd, w!("BUTTON"), "Edit shortcuts…", push, none, ID_SHORTCUTS, 322, 257, 108, 28);
+        control(hwnd, w!("BUTTON"), "Browse emoji…", push, none, ID_BROWSE, 210, 257 + GY, 104, 28);
+        control(hwnd, w!("BUTTON"), "Edit shortcuts…", push, none, ID_SHORTCUTS, 322, 257 + GY, 108, 28);
 
         // Exclusions
         control(hwnd, w!("BUTTON"), "Turned off in these apps and websites", group, none, -1, 16, 234 + DY, W - 32, 266);
@@ -400,13 +476,30 @@ fn on_command(id: i32, code: u32) {
         ID_UPDATES if code == BN_CLICKED => {
             tray::set_update_check(send(item(ID_UPDATES), BM_GETCHECK, 0, 0) == 1);
         }
-        ID_TONE if code == CBN_SELCHANGE => {
-            let i = send(item(ID_TONE), CB_GETCURSEL, 0, 0);
-            if i >= 0 {
-                settings::get().lock().unwrap().skin_tone = i as u8;
+        id if (ID_SWATCH..ID_SWATCH + 6).contains(&id) && (code == BN_CLICKED || code == BN_SETFOCUS) => {
+            let tone = (id - ID_SWATCH) as u8;
+            let changed = {
+                let mut s = settings::get().lock().unwrap();
+                let changed = s.skin_tone != tone;
+                s.skin_tone = tone;
+                changed
+            };
+            if changed {
                 settings::save();
+                set_swatches(tone);
+                crate::browser::notify_changed();
             }
         }
+        ID_TRIGGER if code == CBN_SELCHANGE => {
+            let i = send(item(ID_TRIGGER), CB_GETCURSEL, 0, 0);
+            if let Some((c, _)) = settings::TRIGGERS.get(i.max(0) as usize) {
+                settings::get().lock().unwrap().trigger = c.to_string();
+                settings::save();
+                sync();
+                crate::browser::notify_changed();
+            }
+        }
+        ID_BROWSE => crate::browser::show(),
         ID_MIN if code == CBN_SELCHANGE => {
             let i = send(item(ID_MIN), CB_GETCURSEL, 0, 0);
             if i >= 0 {
@@ -480,6 +573,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
             }
             LRESULT(0)
+        }
+        WM_DRAWITEM => {
+            let di = unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) };
+            let i = di.CtlID as i32 - ID_SWATCH;
+            if (0..6).contains(&i) {
+                let tone = settings::get().lock().unwrap().skin_tone.min(5) as i32;
+                draw_swatch(di, SWATCH_EMOJI[i as usize], i == tone);
+            }
+            LRESULT(1)
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
             let dc = HDC(wp.0 as *mut _);

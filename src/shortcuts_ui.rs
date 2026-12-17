@@ -39,8 +39,10 @@ const ID_FILE: i32 = 309;
 const ID_PREVIEW: i32 = 310;
 const ID_STATUS: i32 = 311;
 const ID_HINT: i32 = 312;
+const ID_EXPAND: i32 = 313;
+const ID_EXPAND_HINT: i32 = 314;
 const DW: i32 = 460;
-const DH: i32 = 400;
+const DH: i32 = 456;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -111,18 +113,22 @@ fn first_line(t: &str) -> String {
     t.lines().next().unwrap_or("").trim().to_owned()
 }
 
+fn expands(c: &Custom) -> &'static str {
+    if c.expand { "   (expands)" } else { "" }
+}
+
 /// What an entry inserts, for the list.
 fn describe(c: &Custom) -> String {
     match c.content() {
-        Some(Content::Emoji(e)) => format!("Emoji   {e}"),
+        Some(Content::Emoji(e)) => format!("Emoji   {e}{}", expands(c)),
         Some(Content::Text(t)) => {
             let line = first_line(t);
             let more = if t.trim_end().contains('\n') { " …" } else { "" };
-            format!("Text   {line}{more}")
+            format!("Text   {line}{more}{}", expands(c))
         }
         Some(Content::Image(f)) => {
             let missing = settings::images_dir().is_none_or(|d| !d.join(f).is_file());
-            if missing { format!("Image   {f} (file missing)") } else { format!("Image   {f}") }
+            if missing { format!("Image   {f} (file missing)") } else { format!("Image   {f}{}", expands(c)) }
         }
         None => "Not valid".into(),
     }
@@ -296,7 +302,7 @@ fn fill_list(select: Option<usize>) {
     let st = settings::get().lock().unwrap().clone();
     send(list, LVM_DELETEALLITEMS, 0, 0);
     for (i, c) in st.custom.iter().enumerate() {
-        let name = wide(&format!(":{}:", c.name));
+        let name = wide(&format!("{t}{}{t}", c.name, t = st.trigger_char()));
         let mut it = LVITEMW {
             mask: LVIF_TEXT,
             iItem: i as i32,
@@ -430,6 +436,22 @@ unsafe extern "system" fn list_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
 
 // ---------------------------------------------------------------- the Add/Edit dialog
 
+/// "Add a name…" from the emoji browser: the shortcuts window over `owner`, with the Add dialog open
+/// and `emoji` filled in.
+pub fn add_emoji(owner: HWND, emoji: &str) {
+    show(owner);
+    open_dialog(None);
+    if dialog_hwnd().is_some() && checked_kind_is_new() {
+        set_text(ditem(ID_EMOJI), emoji);
+        set_kind(Kind::Emoji);
+        validate();
+    }
+}
+
+fn checked_kind_is_new() -> bool {
+    DLG.with_borrow(|d| d.editing.is_none())
+}
+
 fn open_dialog(editing: Option<usize>) {
     let Some(owner) = list_hwnd() else { return };
     if let Some(d) = dialog_hwnd() {
@@ -446,6 +468,7 @@ fn open_dialog(editing: Option<usize>) {
     if let Some(h) = open_window(w!("EmojiPopShortcutEdit"), title, owner, DW, DH) {
         if let Some(c) = &entry {
             set_text(ditem(ID_NAME), &c.name);
+            send(ditem(ID_EXPAND), BM_SETCHECK, c.expand as usize, 0);
             match c.content() {
                 Some(Content::Emoji(e)) => {
                     set_text(ditem(ID_EMOJI), e);
@@ -579,7 +602,32 @@ fn build_dialog(hwnd: HWND) {
     );
 
     control(hwnd, w!("STATIC"), "", label, none, ID_HINT, 120, 262, DW - 140, 40);
-    control(hwnd, w!("STATIC"), "", label, none, ID_STATUS, 20, 318, DW - 40, 20);
+    let t = settings::get().lock().unwrap().trigger_char();
+    control(
+        hwnd,
+        w!("BUTTON"),
+        &format!("Expand as soon as I type the name (no {t} needed)"),
+        WINDOW_STYLE(BS_AUTOCHECKBOX as u32) | WS_TABSTOP | WS_GROUP,
+        none,
+        ID_EXPAND,
+        20,
+        314,
+        DW - 40,
+        22,
+    );
+    control(
+        hwnd,
+        w!("STATIC"),
+        "Like a text expander. Pick a name you'd never type by accident, like kkem.",
+        label,
+        none,
+        ID_EXPAND_HINT,
+        38,
+        338,
+        DW - 58,
+        20,
+    );
+    control(hwnd, w!("STATIC"), "", label, none, ID_STATUS, 20, 372, DW - 40, 20);
     control(
         hwnd,
         w!("BUTTON"),
@@ -588,11 +636,11 @@ fn build_dialog(hwnd: HWND) {
         none,
         ID_SAVE,
         DW - 20 - 96 - 8 - 96,
-        352,
+        408,
         96,
         28,
     );
-    control(hwnd, w!("BUTTON"), "Cancel", push, none, ID_CANCEL, DW - 20 - 96, 352, 96, 28);
+    control(hwnd, w!("BUTTON"), "Cancel", push, none, ID_CANCEL, DW - 20 - 96, 408, 96, 28);
     set_kind(Kind::Emoji);
 }
 
@@ -612,12 +660,12 @@ fn current() -> std::result::Result<Custom, String> {
         return Err(p);
     }
     let name = settings::normalize_name(&raw).unwrap_or_default();
-    let mut c = Custom { name, ..Default::default() };
+    let mut c = Custom { name, expand: checked(ditem(ID_EXPAND)), ..Default::default() };
     match kind() {
         Kind::Emoji => match data::resolve_emoji(crate::db(), &text_of(ditem(ID_EMOJI))) {
             Resolved::Emoji(e) => c.emoji = Some(e),
             Resolved::Empty => return Err("Enter an emoji or the name of one.".into()),
-            Resolved::UnknownName(n) => return Err(format!("No emoji is called :{n}:.")),
+            Resolved::UnknownName(n) => return Err(format!("No emoji is called {t}{n}{t}.", t = settings::get().lock().unwrap().trigger_char())),
             Resolved::Invalid => return Err("That isn't an emoji or an emoji name.".into()),
         },
         Kind::Text => {

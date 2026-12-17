@@ -7,6 +7,8 @@ use std::collections::HashMap;
 struct RawEmoji {
     emoji: String,
     description: String,
+    #[serde(default)]
+    category: String,
     aliases: Vec<String>,
     #[serde(default)]
     tags: Vec<String>,
@@ -16,6 +18,9 @@ struct RawEmoji {
 
 pub struct Emoji {
     pub ch: String,
+    /// gemoji's description ("face with tears of joy") and category ("Smileys & Emotion").
+    pub description: String,
+    pub category: String,
     pub aliases: Vec<String>,
     pub tags: Vec<String>,
     pub words: Vec<String>,
@@ -42,6 +47,8 @@ pub fn load() -> Vec<Emoji> {
                 .map(str::to_owned)
                 .collect(),
             ch: r.emoji,
+            description: r.description,
+            category: r.category,
             aliases: r.aliases,
             tags: r.tags,
             skin_tones: r.skin_tones,
@@ -90,8 +97,14 @@ fn score(e: &Emoji, q: &str) -> i32 {
     best
 }
 
+/// Whether the user hid this emoji (`hidden` is sorted).
+pub fn is_hidden(e: &Emoji, hidden: &[String]) -> bool {
+    hidden.binary_search_by(|h| h.as_str().cmp(e.name())).is_ok()
+}
+
 /// Best matches for `query`, most relevant first. `usage` boosts emoji the user picks often.
-pub fn search(db: &[Emoji], query: &str, usage: &HashMap<String, u32>, limit: usize) -> Vec<usize> {
+/// Hidden emoji are left out.
+pub fn search(db: &[Emoji], query: &str, usage: &HashMap<String, u32>, hidden: &[String], limit: usize) -> Vec<usize> {
     if query.is_empty() {
         return Vec::new();
     }
@@ -99,7 +112,7 @@ pub fn search(db: &[Emoji], query: &str, usage: &HashMap<String, u32>, limit: us
         .iter()
         .enumerate()
         .filter_map(|(i, e)| {
-            let s = score(e, query);
+            let s = if is_hidden(e, hidden) { 0 } else { score(e, query) };
             (s > 0).then(|| {
                 let used = usage.get(e.name()).copied().unwrap_or(0).min(40) as i32;
                 (s + used * 8, i)
@@ -171,6 +184,49 @@ pub fn exact(db: &[Emoji], query: &str) -> Option<usize> {
     db.iter().position(|e| e.aliases.iter().any(|a| a == query))
 }
 
+/// `exact`, leaving out hidden emoji: what `:name:` with the closing colon inserts.
+pub fn exact_visible(db: &[Emoji], query: &str, hidden: &[String]) -> Option<usize> {
+    exact(db, query).filter(|&i| !is_hidden(&db[i], hidden))
+}
+
+/// The emoji browser's search: every word of `query` (colons ignored) must match a shortcode, a tag
+/// or a word of the description. Best first; empty query → nothing (the browser shows the full list).
+pub fn browse(db: &[Emoji], query: &str) -> Vec<usize> {
+    let q = query.to_lowercase();
+    let terms: Vec<&str> = q.split(|c: char| c.is_whitespace() || c == ':').filter(|t| !t.is_empty()).collect();
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    let mut hits: Vec<(i32, usize)> = db
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            let mut total = 0;
+            for t in &terms {
+                let s = score(e, t);
+                if s == 0 {
+                    return None;
+                }
+                total += s;
+            }
+            Some((total, i))
+        })
+        .collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    hits.into_iter().map(|(_, i)| i).collect()
+}
+
+/// gemoji's categories in their order.
+pub fn categories(db: &[Emoji]) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for e in db {
+        if !out.contains(&e.category.as_str()) {
+            out.push(&e.category);
+        }
+    }
+    out
+}
+
 /// Applies a Fitzpatrick skin tone (1-5) to an emoji that supports one.
 pub fn with_skin_tone(e: &Emoji, tone: u8) -> String {
     if tone == 0 || tone > 5 || !e.skin_tones {
@@ -193,8 +249,37 @@ mod tests {
     use super::*;
 
     fn top(db: &[Emoji], q: &str) -> String {
-        let hits = search(db, q, &HashMap::new(), 6);
+        let hits = search(db, q, &HashMap::new(), &[], 6);
         db[hits[0]].name().to_owned()
+    }
+
+    #[test]
+    fn hidden_left_out() {
+        let db = load();
+        let hidden = vec!["fire".to_owned()];
+        let hits = search(&db, "fir", &HashMap::new(), &hidden, 6);
+        assert!(hits.iter().all(|&i| db[i].name() != "fire"));
+        assert_eq!(db[hits[0]].name(), "fireworks");
+        assert_eq!(exact_visible(&db, "fire", &hidden), None);
+        assert!(exact_visible(&db, "fireworks", &hidden).is_some());
+        // The shortcut dialog still resolves a hidden emoji's name.
+        assert_eq!(resolve_emoji(&db, "fire"), Resolved::Emoji("🔥".into()));
+    }
+
+    #[test]
+    fn browser_search() {
+        let db = load();
+        let name = |q: &str| browse(&db, q).first().map(|&i| db[i].name().to_owned());
+        assert_eq!(name("fir").as_deref(), Some("fire"));
+        assert_eq!(name(":joy:").as_deref(), Some("joy"));
+        assert!(browse(&db, "tears").iter().any(|&i| db[i].name() == "joy"));
+        assert!(browse(&db, "face tears").iter().any(|&i| db[i].name() == "joy"));
+        assert!(browse(&db, "zzzq").is_empty());
+        assert!(browse(&db, "  ::  ").is_empty());
+        let cats = categories(&db);
+        assert_eq!(cats.len(), 9);
+        assert_eq!(cats[0], "Smileys & Emotion");
+        assert_eq!(db.iter().find(|e| e.name() == "joy").unwrap().description, "face with tears of joy");
     }
 
     #[test]
@@ -207,7 +292,7 @@ mod tests {
         assert_eq!(top(&db, "joy"), "joy");
         assert_eq!(top(&db, "tada"), "tada");
         assert_eq!(top(&db, "heart"), "heart");
-        assert!(search(&db, "zzzzqq", &HashMap::new(), 6).is_empty());
+        assert!(search(&db, "zzzzqq", &HashMap::new(), &[], 6).is_empty());
     }
 
     #[test]
@@ -215,7 +300,7 @@ mod tests {
         let db = load();
         let mut usage = HashMap::new();
         usage.insert("smiling_face_with_three_hearts".to_owned(), 40);
-        assert_eq!(db[search(&db, "smi", &usage, 6)[0]].name(), "smiling_face_with_three_hearts");
+        assert_eq!(db[search(&db, "smi", &usage, &[], 6)[0]].name(), "smiling_face_with_three_hearts");
     }
 
     #[test]
