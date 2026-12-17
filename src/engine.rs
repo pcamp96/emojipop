@@ -4,7 +4,7 @@
 use crate::data::{self, Emoji};
 use std::collections::HashMap;
 
-/// Shortcode characters typed before the popup appears (`:` + 2).
+/// Default shortcode characters typed before the popup appears (`:` + 2).
 pub const MIN_QUERY: usize = 2;
 pub const MAX_QUERY: usize = 40;
 pub const MAX_ROWS: usize = 7;
@@ -46,6 +46,8 @@ pub struct Engine {
     dismissed: bool,
     pub matches: Vec<usize>,
     pub sel: usize,
+    /// Characters before suggestions show; 0 means MIN_QUERY.
+    min_query: usize,
     /// Increments for every new `:` so the UI knows when to find the caret again.
     pub token: u64,
 }
@@ -54,11 +56,16 @@ pub struct Ctx<'a> {
     pub db: &'a [Emoji],
     pub usage: &'a HashMap<String, u32>,
     pub skin_tone: u8,
+    pub min_query: usize,
 }
 
 impl Engine {
+    fn min(&self) -> usize {
+        if self.min_query == 0 { MIN_QUERY } else { self.min_query }
+    }
+
     pub fn visible(&self) -> bool {
-        self.active && !self.dismissed && self.query.len() >= MIN_QUERY && !self.matches.is_empty()
+        self.active && !self.dismissed && self.query.len() >= self.min() && !self.matches.is_empty()
     }
 
     pub fn query(&self) -> &str {
@@ -76,7 +83,7 @@ impl Engine {
     }
 
     fn refresh(&mut self, ctx: &Ctx) {
-        self.matches = if self.query.len() >= MIN_QUERY {
+        self.matches = if self.query.len() >= self.min() {
             data::search(ctx.db, &self.query, ctx.usage, MAX_ROWS)
         } else {
             Vec::new()
@@ -106,6 +113,7 @@ impl Engine {
 
     pub fn key(&mut self, key: Key, ctx: &Ctx) -> (Verdict, Option<Commit>) {
         use Verdict::*;
+        self.min_query = ctx.min_query;
         if self.visible() {
             match key {
                 Key::Up => {
@@ -185,7 +193,7 @@ mod tests {
 
     fn typ(e: &mut Engine, s: &str) -> Option<Commit> {
         let usage = HashMap::new();
-        let ctx = Ctx { db: db(), usage: &usage, skin_tone: 0 };
+        let ctx = Ctx { db: db(), usage: &usage, skin_tone: 0, min_query: 2 };
         let mut last = None;
         for c in s.chars() {
             let (_, commit) = e.key(Key::Char(c), &ctx);
@@ -198,7 +206,7 @@ mod tests {
 
     fn press(e: &mut Engine, k: Key) -> (Verdict, Option<Commit>) {
         let usage = HashMap::new();
-        e.key(k, &Ctx { db: db(), usage: &usage, skin_tone: 0 })
+        e.key(k, &Ctx { db: db(), usage: &usage, skin_tone: 0, min_query: 2 })
     }
 
     #[test]
@@ -298,11 +306,26 @@ mod tests {
     }
 
     #[test]
+    fn min_query_setting() {
+        let mut e = Engine::default();
+        let usage = HashMap::new();
+        let ctx = Ctx { db: db(), usage: &usage, skin_tone: 0, min_query: 1 };
+        e.key(Key::Char(':'), &ctx);
+        e.key(Key::Char('f'), &ctx);
+        assert!(e.visible());
+        let ctx3 = Ctx { min_query: 3, ..ctx };
+        e.key(Key::Char('i'), &ctx3);
+        assert!(!e.visible());
+        e.key(Key::Char('r'), &ctx3);
+        assert!(e.visible());
+    }
+
+    #[test]
     fn click_picks_row() {
         let mut e = Engine::default();
         typ(&mut e, ":thumbs");
         let usage = HashMap::new();
-        let ctx = Ctx { db: db(), usage: &usage, skin_tone: 2 };
+        let ctx = Ctx { db: db(), usage: &usage, skin_tone: 2, min_query: 2 };
         let c = e.pick(0, &ctx).unwrap();
         assert_eq!(c.text, "👍🏼");
         assert_eq!(c.backspaces, 7);

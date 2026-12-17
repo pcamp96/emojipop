@@ -75,7 +75,12 @@ fn publish(e: &Engine) {
 
 fn with_engine<R>(f: impl FnOnce(&mut Engine, &Ctx) -> R) -> R {
     let s = settings::get().lock().unwrap();
-    let ctx = Ctx { db: crate::db(), usage: &s.usage, skin_tone: s.skin_tone };
+    let ctx = Ctx {
+        db: crate::db(),
+        usage: &s.usage,
+        skin_tone: s.skin_tone,
+        min_query: s.min_chars.clamp(1, 3) as usize,
+    };
     ENGINE.with_borrow_mut(|e| {
         let r = f(e, &ctx);
         publish(e);
@@ -83,7 +88,7 @@ fn with_engine<R>(f: impl FnOnce(&mut Engine, &Ctx) -> R) -> R {
     })
 }
 
-fn reset() {
+pub fn reset() {
     let visible = ENGINE.with_borrow(|e| e.visible());
     ENGINE.with_borrow_mut(|e| {
         e.reset();
@@ -179,7 +184,9 @@ fn on_key(kb: &KBDLLHOOKSTRUCT, down: bool) -> bool {
 }
 
 unsafe extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 && ENABLED.load(Ordering::Relaxed) {
+    if code == HC_ACTION as i32 && ENABLED.load(Ordering::Relaxed) && crate::context::BLOCKED.load(Ordering::Relaxed) {
+        reset();
+    } else if code == HC_ACTION as i32 && ENABLED.load(Ordering::Relaxed) {
         let kb = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
         if kb.dwExtraInfo != MAGIC {
             let msg = wp.0 as u32;
