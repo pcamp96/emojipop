@@ -9,6 +9,9 @@ same shortcodes, search ranking, settings and skipped apps and sites.
 - Typing a full shortcode with the closing colon (`:tada:`) inserts 🎉 straight away.
 - A colon right after a letter or digit never triggers, so `12:30` and `http://` are left alone.
 - Emoji you use often move up the list.
+- **Your shortcuts**: give any emoji your own name (`:lol` → 😂, while `:joy:` keeps working), save text
+  snippets (`:shrug` → `¯\_(ツ)_/¯`, or a multi-line sign-off), and add your own images and GIFs
+  (`:partyparrot`). They always come first in the list.
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord, slack.com, discord.com,
   x.com and twitter.com are skipped by default; add any app or website in Settings.
 - Lives in the menu bar: **Settings…**, **Enabled** and **Quit EmojiPop**.
@@ -35,17 +38,47 @@ Opening EmojiPop again while it's running opens Settings. To quit, use **Quit Em
 
 ## Settings
 
-The Settings window has the same options as on Windows:
+The Settings window has the same options as on Windows, in three tabs:
 
-- **Enabled**, **Start at login** (a standard macOS login item; you can also see it in System Settings ›
+- **General**: **Enabled**, **Start at login** (a standard macOS login item; you can also see it in System Settings ›
   General › Login Items), **Skin tone**, and **Show suggestions after** 1, 2 or 3 letters.
-- **Turned off in these apps and websites**: add an open app with **Add Open App**, or type an app name
+- **Skipped apps and sites** ("Turned off in these apps and websites"): add an open app with **Add Open App**, or type an app name
   (`Slack`), a bundle ID (`com.tinyspeck.slackmacgap`) or a website (`example.com`, which also covers its
   subdomains). Remove entries with the minus button; **Restore Defaults** brings back the original list.
-- **Clear Usage History…** resets the "used often" ordering.
+- **Clear Usage History…** (on General) resets the "used often" ordering.
+- **Your shortcuts**: see below.
+
+## Your shortcuts
+
+In Settings › **Your shortcuts**, click **Add…** (or select one and click **Edit…**, or double-click it):
+
+- **Shortcode**: the name you'll type, without colons (they're optional and removed). Letters, digits, `_`,
+  `+` and `-`, up to 40 characters, stored lowercase. It may be the same as a built-in name; yours wins.
+- **Inserts**:
+  - **Emoji**: paste an emoji, or type an existing shortcode (`joy` or `:joy:`) and EmojiPop fills in its
+    emoji. That's how you rename one: the built-in name keeps working too. No skin tone is applied.
+  - **Text**: anything, including line breaks. One short line (up to 200 characters) is typed; longer or
+    multi-line text is pasted.
+  - **Image**: **Choose Image…** picks a PNG, JPEG or GIF up to 10 MB. EmojiPop copies it into
+    `~/Library/Application Support/EmojiPop/images/` (so moving the original later is fine) and pastes it when
+    you pick it. GIFs animate in the list and in apps that keep them animated.
+- **Remove** deletes the shortcut (and its copied image, unless another shortcut uses it). If an image file goes
+  missing, the shortcut shows "file missing" in Settings and stays out of the popup.
+- **Use my shortcuts in skipped apps** (on by default): in skipped apps and sites, EmojiPop still offers your
+  own shortcuts, and only those. Turn it off to stay out of skipped apps completely.
+
+Pasting puts the snippet or image on the clipboard, presses ⌘V for you, and about half a second later puts back
+whatever was on the clipboard before (every item and type). If you copy something yourself in that half
+second, EmojiPop leaves your new copy alone. Nothing is pasted into password fields.
+
+Images go on the clipboard as the file itself (`public.file-url`), the raw image data under its own type
+(`com.compuserve.gif`, `public.png` or `public.jpeg`) and a TIFF of the first frame, so most apps find something
+they accept. TextEdit (rich text), Notes, Mail and chat apps embed the image; web apps such as Gmail or Slack in
+a browser get the original file, so GIFs stay animated. Plain-text fields (a text box, a terminal) get nothing.
 
 Settings live in `~/Library/Application Support/EmojiPop/settings.json`, with the same field names as the
-Windows `settings.json` (`enabled`, `skin_tone`, `min_chars`, `excluded`, `welcomed`, `usage`). On the Mac,
+Windows `settings.json` (`enabled`, `skin_tone`, `min_chars`, `excluded`, `welcomed`, `usage`, `custom`,
+`custom_in_skipped`; see [design/custom-shortcuts.md](../design/custom-shortcuts.md)). On the Mac,
 app entries are bundle IDs or app names instead of `.exe` names. A Windows entry like `slack.exe` still works
 as the app name `slack`.
 
@@ -62,6 +95,9 @@ to log why an app or site was skipped to `$TMPDIR/emojipop.log`. The same lines 
 | Caret position through Accessibility (selected-range bounds, then WebKit/Chromium text markers) | [Sources/EmojiPop/Caret.swift](Sources/EmojiPop/Caret.swift) |
 | Popup: a non-activating floating panel that follows light/dark mode and the accent color | [Sources/EmojiPop/Popup.swift](Sources/EmojiPop/Popup.swift) |
 | Skipped apps (bundle ID or name) and sites (browser address read through Accessibility) | [Sources/EmojiPop/Exclusions.swift](Sources/EmojiPop/Exclusions.swift) |
+| Your shortcuts: validation, emoji lookup, image files (no AppKit, unit tested) | [Sources/EmojiPopCore/Custom.swift](Sources/EmojiPopCore/Custom.swift) |
+| Pasting snippets and images, with the clipboard saved and restored | [Sources/EmojiPop/Paster.swift](Sources/EmojiPop/Paster.swift) |
+| Settings › Your shortcuts and the add/edit sheet | [Sources/EmojiPop/ShortcutsSettings.swift](Sources/EmojiPop/ShortcutsSettings.swift) |
 | Menu bar menu, Settings window, welcome window | [StatusMenu.swift](Sources/EmojiPop/StatusMenu.swift), [SettingsWindow.swift](Sources/EmojiPop/SettingsWindow.swift), [Onboarding.swift](Sources/EmojiPop/Onboarding.swift) |
 
 The core logic is a line-for-line port of the Windows `src/engine.rs`, `src/data.rs` and `src/settings.rs`,
@@ -71,7 +107,8 @@ app bundle at build time.
 The event tap sees key presses and decides which to swallow (Return, Tab, arrows and Esc while the popup is
 open). Typed characters come from each event's own Unicode string, so any keyboard layout works. To insert an
 emoji, EmojiPop sends one Delete per typed character (the colon plus the query), then the emoji as a Unicode key
-event. Its own events carry a marker so the tap ignores them. Accessibility lookups (caret, browser address)
+event. Snippets and images are pasted instead (see Your shortcuts). Its own events, ⌘V included, carry a
+marker so the tap ignores them. Accessibility lookups (caret, browser address)
 run on background queues, never in the tap callback. If macOS disables the tap for being slow, EmojiPop turns
 it back on right away. For Chromium and Electron apps, EmojiPop sets `AXManualAccessibility` (or
 `AXEnhancedUserInterface` on older builds) so they report the caret.
@@ -87,6 +124,10 @@ EmojiPop never connects to the internet.
 - Website detection reads the page address over Accessibility in Safari, Chrome, Edge, Brave, Arc, Vivaldi,
   Opera, Firefox and similar browsers. If a browser hides its address, x.com is still caught by its " / X" tab
   titles. EmojiPop never uses AppleScript, so it never asks for Automation access.
+- Pasted images only land where the app accepts images. In Safari, EmojiPop leaves the file URL off the
+  clipboard, because Safari's editors insert nothing when one is there; Safari still gets the original image
+  data, so GIFs stay GIFs. Chrome only puts a pasted image into a page that handles pasting itself (as Gmail,
+  Slack and most web editors do); a bare editable area gets nothing.
 - Some shells don't know newer emoji widths and draw them as `<0001faa8>`. That's the shell's line editor; the
   emoji was typed correctly.
 
@@ -96,7 +137,7 @@ Needs Swift 5.9 or later (Xcode 15+) on an Apple Silicon Mac; built and tested w
 
 ```sh
 cd macos
-swift test                         # unit tests (engine, search, settings, popup placement)
+swift test                         # unit tests (engine, search, settings, your shortcuts, popup placement)
 scripts/build-app.sh               # build/EmojiPop.app, arm64, signed with your Developer ID identity
 UNSIGNED=1 scripts/build-app.sh    # the same with an ad-hoc signature
 cd .. && scripts/release-mac.sh    # tests, app, notarization, macos/dist/EmojiPop.dmg, verification

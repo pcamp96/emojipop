@@ -18,9 +18,16 @@ enum LoginItem {
     }
 }
 
+enum SettingsTab: Hashable {
+    case general, skipped, shortcuts
+}
+
 /// Mirrors the settings store for SwiftUI.
 final class SettingsModel: ObservableObject {
     @Published var settings = SettingsStore.shared.value
+    @Published var tab = SettingsTab.general
+    /// The shortcut add/edit sheet, when open.
+    @Published var editing: ShortcutEditorTarget?
     @Published var loginItemOn = LoginItem.isOn
     @Published var loginNeedsApproval = LoginItem.status == .requiresApproval
     @Published var accessibility = Permissions.accessibility
@@ -139,7 +146,8 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
+        TabView(selection: $model.tab) {
+            Form {
             Section {
                 HStack(spacing: 14) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
@@ -190,6 +198,21 @@ struct SettingsView: View {
             }
 
             Section {
+                HStack {
+                    Button("Clear Usage History…") { confirmClear = true }
+                    Spacer()
+                    Link("GitHub", destination: githubURL)
+                    Text("·").foregroundStyle(.secondary)
+                    Link("Website", destination: websiteURL)
+                }
+            }
+            }
+            .formStyle(.grouped)
+            .tabItem { Text("General") }
+            .tag(SettingsTab.general)
+
+            Form {
+            Section {
                 ForEach(model.settings.excluded, id: \.self) { entry in
                     ExclusionRow(entry: entry) {
                         model.changedExclusions { $0.excluded.removeAll { $0 == entry } }
@@ -232,19 +255,18 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section {
-                HStack {
-                    Button("Clear Usage History…") { confirmClear = true }
-                    Spacer()
-                    Link("GitHub", destination: githubURL)
-                    Text("·").foregroundStyle(.secondary)
-                    Link("Website", destination: websiteURL)
-                }
             }
+            .formStyle(.grouped)
+            .tabItem { Text("Skipped apps and sites") }
+            .tag(SettingsTab.skipped)
+
+            ShortcutsTab(model: model)
+                .tabItem { Text("Your shortcuts") }
+                .tag(SettingsTab.shortcuts)
         }
-        .formStyle(.grouped)
-        .frame(width: 500)
-        .frame(minHeight: 560, idealHeight: 700)
+        .padding(.top, 8)
+        .frame(width: 540)
+        .frame(minHeight: 560, idealHeight: 680)
         .alert("Enter an app like Slack or com.example.app, or a website like example.com.", isPresented: $invalidEntry) {
             Button("OK", role: .cancel) {}
         }
@@ -288,8 +310,8 @@ enum SettingsWindow {
             w.title = "EmojiPop Settings"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             w.isReleasedWhenClosed = false
-            w.setContentSize(NSSize(width: 500, height: 700))
-            w.contentMinSize = NSSize(width: 500, height: 480)
+            w.setContentSize(NSSize(width: 540, height: 680))
+            w.contentMinSize = NSSize(width: 540, height: 480)
             w.center()
             w.setFrameAutosaveName("EmojiPopSettings")
             window = w
@@ -299,6 +321,13 @@ enum SettingsWindow {
     }
 
     static var isVisible: Bool { window?.isVisible ?? false }
+
+    static func show(tab: SettingsTab) {
+        show()
+        model.tab = tab
+    }
+
+    static var settingsModel: SettingsModel { model }
 
     static func close() { window?.close() }
 

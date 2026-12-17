@@ -19,11 +19,16 @@ public struct Settings: Codable, Equatable {
     public var excluded = Settings.defaultExcluded
     public var welcomed = false
     public var usage: [String: UInt32] = [:]
+    /// Your shortcuts, in the user's order (design/custom-shortcuts.md).
+    public var custom: [CustomEntry] = []
+    /// In skipped apps and sites, still offer the user's own shortcuts (only those).
+    public var customInSkipped = true
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case enabled, skinTone = "skin_tone", minChars = "min_chars", excluded, welcomed, usage
+        case enabled, skinTone = "skin_tone", minChars = "min_chars", excluded, welcomed, usage, custom
+        case customInSkipped = "custom_in_skipped"
     }
 
     // Missing or malformed fields fall back to defaults, like serde(default).
@@ -36,6 +41,24 @@ public struct Settings: Codable, Equatable {
         excluded = (try? c.decode([String].self, forKey: .excluded)) ?? d.excluded
         welcomed = (try? c.decode(Bool.self, forKey: .welcomed)) ?? d.welcomed
         usage = (try? c.decode([String: UInt32].self, forKey: .usage)) ?? d.usage
+        customInSkipped = (try? c.decode(Bool.self, forKey: .customInSkipped)) ?? d.customInSkipped
+        // Invalid entries are skipped one by one; the first of two with the same name wins.
+        var entries: [CustomEntry] = []
+        if var list = try? c.nestedUnkeyedContainer(forKey: .custom) {
+            while !list.isAtEnd {
+                if let e = try? list.decode(CustomEntry.self) {
+                    if !entries.contains(where: { $0.name == e.name }) { entries.append(e) }
+                } else {
+                    _ = try? list.decode(Skip.self)
+                }
+            }
+        }
+        custom = entries
+    }
+
+    /// Consumes one element of any type.
+    private struct Skip: Decodable {
+        init(from decoder: Decoder) throws {}
     }
 
     public var clampedMinChars: Int { min(max(minChars, 1), 3) }

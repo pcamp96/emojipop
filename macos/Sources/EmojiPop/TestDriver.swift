@@ -153,6 +153,70 @@ enum TestDriver {
                 }
                 DispatchQueue.main.async { respond(id, result) }
             }
+        case "customAdd":
+            // {"name","emoji"|"text"|"imagePath"} through the same code the Settings sheet uses.
+            let m = SettingsWindow.settingsModel
+            m.reload()
+            let name = cmd["name"] as? String ?? ""
+            var kind: CustomEntry.Kind?
+            if let e = cmd["emoji"] as? String, case .emoji(let r) = CustomShortcuts.resolveEmoji(e, db: EmojiDB.all) { kind = .emoji(r) }
+            if let t = cmd["text"] as? String { kind = .text(t) }
+            let img = (cmd["imagePath"] as? String).map { URL(fileURLWithPath: $0) }
+            let original = m.settings.custom.first { $0.name == CustomShortcuts.normalizeName(name) }
+            let err = m.saveCustom(name: name, kind: kind, newImage: img, replacing: (cmd["replace"] as? Bool) == true ? original : nil)
+            respond(id, ["error": err ?? "", "custom": SettingsStore.shared.value.custom.map { $0.name }])
+        case "customRemove":
+            let m = SettingsWindow.settingsModel
+            m.reload()
+            m.removeCustom(cmd["name"] as? String ?? "")
+            respond(id, ["custom": SettingsStore.shared.value.custom.map { $0.name }])
+        case "customInSkipped":
+            SettingsStore.shared.update { $0.customInSkipped = cmd["on"] as? Bool ?? true }
+            respond(id, ["customInSkipped": SettingsStore.shared.value.customInSkipped])
+        case "clipboard":
+            let pb = NSPasteboard.general
+            if let set = cmd["set"] as? String {
+                pb.clearContents()
+                let item = NSPasteboardItem()
+                item.setString(set, forType: .string)
+                item.setString("<b>\(set)</b>", forType: .html)
+                pb.writeObjects([item])
+            }
+            respond(id, ["string": pb.string(forType: .string) ?? NSNull(), "types": (pb.pasteboardItems ?? []).map { $0.types.map(\.rawValue) },
+                         "changeCount": pb.changeCount])
+        case "settingsTab":
+            let tab: SettingsTab = ["skipped": .skipped, "shortcuts": .shortcuts][cmd["tab"] as? String ?? ""] ?? .general
+            SettingsWindow.show(tab: tab)
+            if let editName = cmd["edit"] as? String {
+                let m = SettingsWindow.settingsModel
+                m.editing = ShortcutEditorTarget(original: m.settings.custom.first { $0.name == editName })
+            } else if (cmd["add"] as? Bool) == true {
+                SettingsWindow.settingsModel.editing = ShortcutEditorTarget(original: nil)
+            } else {
+                SettingsWindow.settingsModel.editing = nil
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { respond(id, ["ok": true]) }
+        case "snapshotSheet":
+            let path = cmd["path"] as? String ?? ""
+            let sheet = NSApp.windows.first { $0.isSheet && $0.isVisible }
+            if let v = sheet?.contentView, let png = renderPNG(v), (try? png.write(to: URL(fileURLWithPath: path))) != nil {
+                respond(id, ["ok": true])
+            } else {
+                respond(id, ["error": "no sheet"])
+            }
+        case "pasteVariant":
+            let url = URL(fileURLWithPath: cmd["path"] as? String ?? "")
+            let types = cmd["types"] as? [String] ?? []
+            guard let data = try? Data(contentsOf: url) else { respond(id, ["error": "no file"]); break }
+            let item = NSPasteboardItem()
+            let full = Paster.imageItem(url: url, data: data)
+            for t in types {
+                let pt = NSPasteboard.PasteboardType(t)
+                if let d = full.data(forType: pt) { item.setData(d, forType: pt) }
+                if t == "public.html" { item.setString("<img src=\"\(url.absoluteString)\">", forType: .html) }
+            }
+            Paster.pasteForTest(item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { respond(id, ["ok": true, "types": item.types.map(\.rawValue)]) }
         case "set":
             SettingsStore.shared.update { st in
                 if let v = cmd["skinTone"] as? Int { st.skinTone = v }
@@ -172,7 +236,6 @@ enum TestDriver {
 
     static func state() -> [String: Any] {
         let s = Popup.shared.snap
-        let db = EmojiDB.all
         var o: [String: Any] = [
             "enabled": SettingsStore.shared.value.enabled,
             "tap": KeyTap.shared.running,
@@ -182,7 +245,7 @@ enum TestDriver {
             "decision": Exclusions.shared.lastDecision.value,
             "frontmost": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
             "popupShown": Popup.shared.isShown,
-            "rows": s.visible ? s.rows.map { db[$0].name } : [],
+            "rows": s.visible ? s.rows.map { ($0.custom ? "custom:" : "") + $0.alias } : [],
             "sel": s.sel,
             "query": s.query,
             "caretSource": Caret.lastSource.value,

@@ -20,6 +20,8 @@ final class Exclusions {
 
     /// True while the frontmost app or site is excluded. Read by the event tap.
     let blocked = Locked(false)
+    /// True while one of our own windows is in front: always fully skipped.
+    let ownApp = Locked(false)
     /// What was decided last, for troubleshooting and tests.
     let lastDecision = Locked("")
 
@@ -79,6 +81,7 @@ final class Exclusions {
         let decision = decide(info, rules: rules, sites: sites, isBrowser: isBrowser, title: title)
         let changed = blocked.value != decision.blocked || lastDecision.value != decision.reason
         blocked.value = decision.blocked
+        ownApp.value = info.pid == getpid()
         lastDecision.value = decision.reason
         if changed { Log.info("\(info.bundleID ?? "?") \(decision.reason) blocked=\(decision.blocked)") }
     }

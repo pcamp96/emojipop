@@ -39,6 +39,18 @@ final class SettingsStore {
 
     let url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("EmojiPop/settings.json")
+    /// Your shortcuts' images, next to settings.json.
+    var imagesDir: URL { url.deletingLastPathComponent().appendingPathComponent("images", isDirectory: true) }
+
+    func imageURL(_ file: String) -> URL { imagesDir.appendingPathComponent(file) }
+
+    /// Custom entries that can be offered: image entries whose file is missing are left out.
+    func availableCustom(_ list: [CustomEntry]) -> [CustomEntry] {
+        list.filter {
+            if case .image(let f) = $0.kind { return FileManager.default.fileExists(atPath: imageURL(f).path) }
+            return true
+        }
+    }
     private let lock = NSLock()
     private var current: Settings
     private let saveQueue = DispatchQueue(label: "EmojiPop.save", qos: .utility)

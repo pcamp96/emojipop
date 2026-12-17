@@ -44,22 +44,21 @@ public enum EmojiData {
         return c.isLetter || c.isNumber || c == "_" || c == "+" || c == "-"
     }
 
+    /// Score of one shortcode against the query: exact, prefix, a later segment, or contains.
+    static func aliasScore(_ a: String, _ q: String, separators: Set<Character> = ["_"]) -> Int {
+        if a == q { return 1000 }
+        if a.hasPrefix(q) { return 800 - min(a.utf8.count - q.utf8.count, 100) }
+        if a.split(omittingEmptySubsequences: false, whereSeparator: { separators.contains($0) }).dropFirst().contains(where: { $0.hasPrefix(q) }) {
+            return 600 - min(a.utf8.count, 100)
+        }
+        if q.utf8.count >= 3 && a.contains(q) { return 200 }
+        return 0
+    }
+
     static func score(_ e: Emoji, _ q: String) -> Int {
         var best = 0
         for a in e.aliases {
-            let s: Int
-            if a == q {
-                s = 1000
-            } else if a.hasPrefix(q) {
-                s = 800 - min(a.utf8.count - q.utf8.count, 100)
-            } else if a.split(separator: "_", omittingEmptySubsequences: false).dropFirst().contains(where: { $0.hasPrefix(q) }) {
-                s = 600 - min(a.utf8.count, 100)
-            } else if q.utf8.count >= 3 && a.contains(q) {
-                s = 200
-            } else {
-                s = 0
-            }
-            best = max(best, s)
+            best = max(best, aliasScore(a, q))
         }
         if best < 500 {
             for t in e.tags {
@@ -84,6 +83,21 @@ public enum EmojiData {
             let s = score(e, query)
             if s > 0 {
                 let used = Int(min(usage[e.name] ?? 0, 40))
+                hits.append((s + used * 8, i))
+            }
+        }
+        hits.sort { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
+        return hits.prefix(limit).map { $0.1 }
+    }
+
+    /// Custom entries matching `query`, best first; ties keep the user's order.
+    public static func searchCustom(_ custom: [CustomEntry], _ query: String, usage: [String: UInt32], limit: Int) -> [Int] {
+        if query.isEmpty { return [] }
+        var hits: [(Int, Int)] = []
+        for (i, c) in custom.enumerated() {
+            let s = aliasScore(c.name, query, separators: ["_", "-"])
+            if s > 0 {
+                let used = Int(min(usage[c.usageKey] ?? 0, 40))
                 hits.append((s + used * 8, i))
             }
         }

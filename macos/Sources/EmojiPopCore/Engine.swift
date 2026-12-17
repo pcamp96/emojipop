@@ -30,11 +30,37 @@ public enum Verdict: Equatable {
     case swallow
 }
 
+/// A row in the suggestions: a built-in emoji (index into the database) or one of
+/// the user's shortcuts (index into `Ctx.custom`).
+public enum Match: Equatable {
+    case builtin(Int)
+    case custom(Int)
+}
+
+public enum InsertKind: Equatable {
+    /// Built-in or custom emoji: typed.
+    case emoji
+    /// A snippet: typed when it's one short line, else pasted (CustomShortcuts.shouldPaste).
+    case text
+    /// An image file name in the images folder: pasted.
+    case image
+}
+
 public struct Commit: Equatable {
     /// Characters to delete before typing: the colon and the query.
     public let backspaces: Int
+    /// The emoji or snippet text, or the image file name.
     public let text: String
+    /// Key in `usage`: the emoji's name, or `custom:<name>`.
     public let name: String
+    public let kind: InsertKind
+
+    public init(backspaces: Int, text: String, name: String, kind: InsertKind = .emoji) {
+        self.backspaces = backspaces
+        self.text = text
+        self.name = name
+        self.kind = kind
+    }
 }
 
 public struct Ctx {
@@ -42,12 +68,19 @@ public struct Ctx {
     public let usage: [String: UInt32]
     public let skinTone: Int
     public let minQuery: Int
+    /// The user's shortcuts that can be offered (image entries with a missing file left out).
+    public let custom: [CustomEntry]
+    /// False in skipped apps and sites, where only custom entries are offered.
+    public let builtins: Bool
 
-    public init(db: [Emoji], usage: [String: UInt32], skinTone: Int, minQuery: Int) {
+    public init(db: [Emoji], usage: [String: UInt32], skinTone: Int, minQuery: Int,
+                custom: [CustomEntry] = [], builtins: Bool = true) {
         self.db = db
         self.usage = usage
         self.skinTone = skinTone
         self.minQuery = minQuery
+        self.custom = custom
+        self.builtins = builtins
     }
 }
 
@@ -56,7 +89,7 @@ public struct Engine {
     public private(set) var query = ""
     private var prevWordChar = false
     private var dismissed = false
-    public private(set) var matches: [Int] = []
+    public private(set) var matches: [Match] = []
     public private(set) var sel = 0
     /// Characters before suggestions show; 0 means EngineConst.minQuery.
     private var minQuery = 0
@@ -82,31 +115,56 @@ public struct Engine {
     }
 
     private mutating func refresh(_ ctx: Ctx) {
-        matches = query.count >= minChars
-            ? EmojiData.search(ctx.db, query, usage: ctx.usage, limit: EngineConst.maxRows)
-            : []
+        matches = query.count >= minChars ? Engine.search(query, ctx) : []
         sel = 0
     }
 
-    private mutating func commit(_ idx: Int, _ ctx: Ctx) -> Commit {
-        let e = ctx.db[idx]
-        let c = Commit(
-            backspaces: query.unicodeScalars.count + 1,
-            text: EmojiData.withSkinTone(e, ctx.skinTone),
-            name: e.name
-        )
+    /// Your shortcuts first (best first, ties in the user's order), then built-in emoji; 7 rows in all.
+    public static func search(_ query: String, _ ctx: Ctx) -> [Match] {
+        let limit = EngineConst.maxRows
+        var out = EmojiData.searchCustom(ctx.custom, query, usage: ctx.usage, limit: limit).map(Match.custom)
+        if ctx.builtins && out.count < limit {
+            out += EmojiData.search(ctx.db, query, usage: ctx.usage, limit: limit - out.count).map(Match.builtin)
+        }
+        return out
+    }
+
+    private mutating func commit(_ m: Match, _ ctx: Ctx) -> Commit {
+        let backspaces = query.unicodeScalars.count + 1
+        let c: Commit
+        switch m {
+        case .builtin(let idx):
+            let e = ctx.db[idx]
+            c = Commit(backspaces: backspaces, text: EmojiData.withSkinTone(e, ctx.skinTone), name: e.name)
+        case .custom(let idx):
+            let e = ctx.custom[idx]
+            switch e.kind {
+            case .emoji(let s): c = Commit(backspaces: backspaces, text: s, name: e.usageKey, kind: .emoji)
+            case .text(let s): c = Commit(backspaces: backspaces, text: s, name: e.usageKey, kind: .text)
+            case .image(let f): c = Commit(backspaces: backspaces, text: f, name: e.usageKey, kind: .image)
+            }
+        }
         reset()
         return c
     }
 
     /// Commit the row at `row`, as when it's clicked.
     public mutating func pick(_ row: Int, _ ctx: Ctx) -> Commit? {
-        guard visible, row >= 0, row < matches.count else { return nil }
+        guard visible, row >= 0, row < matches.count, Engine.valid(matches[row], ctx) else { return nil }
         return commit(matches[row], ctx)
+    }
+
+    /// Whether a match still points at an entry in `ctx` (the shortcut list can change between keys).
+    static func valid(_ m: Match, _ ctx: Ctx) -> Bool {
+        switch m {
+        case .builtin(let i): return i < ctx.db.count
+        case .custom(let i): return i < ctx.custom.count
+        }
     }
 
     public mutating func key(_ key: Key, _ ctx: Ctx) -> (Verdict, Commit?) {
         minQuery = ctx.minQuery
+        if !matches.allSatisfy({ Engine.valid($0, ctx) }) { refresh(ctx) }
         if visible {
             switch key {
             case .up:
@@ -127,8 +185,11 @@ public struct Engine {
         switch key {
         case .char(":"):
             if active && !query.isEmpty {
-                if let idx = EmojiData.exact(ctx.db, query) {
-                    return (.swallow, commit(idx, ctx))
+                if let idx = ctx.custom.firstIndex(where: { $0.name == query }) {
+                    return (.swallow, commit(.custom(idx), ctx))
+                }
+                if ctx.builtins, let idx = EmojiData.exact(ctx.db, query) {
+                    return (.swallow, commit(.builtin(idx), ctx))
                 }
                 // "12:30:45" or a word that isn't a shortcode: don't start a new token.
                 reset()

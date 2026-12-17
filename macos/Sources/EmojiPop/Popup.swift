@@ -121,22 +121,50 @@ final class Popup {
 
 /// Draws the rows: emoji, then `:alias:` with the typed part emphasized.
 final class PopupRowsView: NSView {
-    var snap = Snapshot()
 
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    var snap = Snapshot() {
+        didSet { if snap.rows != oldValue.rows { layoutImages() } }
+    }
+    private var imageViews: [NSImageView] = []
+    private static var imageCache: [String: NSImage] = [:]
+
+    static func image(at path: String) -> NSImage? {
+        if let i = imageCache[path] { return i }
+        guard let i = NSImage(contentsOfFile: path) else { return nil }
+        if imageCache.count > 64 { imageCache.removeAll() }
+        imageCache[path] = i
+        return i
+    }
+
+    /// Image thumbnails are image views, so GIFs animate.
+    private func layoutImages() {
+        imageViews.forEach { $0.removeFromSuperview() }
+        imageViews = []
+        for (i, row) in snap.rows.enumerated() {
+            guard case .image(let path) = row.icon else { continue }
+            let top = Popup.pad + CGFloat(i) * Popup.row
+            let v = NSImageView(frame: NSRect(x: Popup.pad + 14, y: top + (Popup.row - 24) / 2, width: 24, height: 24))
+            v.imageScaling = .scaleProportionallyUpOrDown
+            v.animates = true
+            v.image = PopupRowsView.image(at: path)
+            addSubview(v)
+            imageViews.append(v)
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        let db = EmojiDB.all
-        let tone = SettingsStore.shared.value.clampedSkinTone
         let pad = Popup.pad, rowH = Popup.row
         let emojiFont = NSFont.systemFont(ofSize: 19)
         let labelFont = NSFont.systemFont(ofSize: 14)
         let boldFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
+        let previewFont = NSFont.systemFont(ofSize: 13)
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail
 
-        for (i, idx) in snap.rows.enumerated() where idx < db.count {
+        for (i, row) in snap.rows.enumerated() {
             let top = pad + CGFloat(i) * rowH
             if i == snap.sel {
                 NSColor.labelColor.withAlphaComponent(0.09).setFill()
@@ -146,15 +174,26 @@ final class PopupRowsView: NSView {
                 NSBezierPath(roundedRect: NSRect(x: pad, y: top + 9, width: 3, height: rowH - 18),
                              xRadius: 1.5, yRadius: 1.5).fill()
             }
-            let e = db[idx]
-            let glyph = NSAttributedString(string: EmojiData.withSkinTone(e, tone), attributes: [.font: emojiFont])
-            let gs = glyph.size()
-            glyph.draw(at: NSPoint(x: pad + 12 + (28 - gs.width) / 2, y: top + (rowH - gs.height) / 2))
+            switch row.icon {
+            case .emoji(let s):
+                let glyph = NSAttributedString(string: s, attributes: [.font: emojiFont])
+                let gs = glyph.size()
+                glyph.draw(at: NSPoint(x: pad + 12 + (28 - gs.width) / 2, y: top + (rowH - gs.height) / 2))
+            case .text:
+                // A muted text glyph stands in for the emoji.
+                let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+                    .applying(NSImage.SymbolConfiguration(paletteColors: [.secondaryLabelColor]))
+                if let sym = NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: "Text")?.withSymbolConfiguration(cfg) {
+                    let sz = sym.size
+                    sym.draw(in: NSRect(x: pad + 12 + (28 - sz.width) / 2, y: top + (rowH - sz.height) / 2, width: sz.width, height: sz.height))
+                }
+            case .image:
+                break // an image view
+            }
 
-            // Show the alias that matched what was typed, with the typed part emphasized.
+            // `:alias:` with the typed part emphasized.
             let q = snap.query
-            let alias = e.aliases.first { $0.contains(q) } ?? e.name
-            let label = ":\(alias):"
+            let label = ":\(row.alias):"
             let text = NSMutableAttributedString(string: label, attributes: [
                 .font: labelFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para,
             ])
@@ -162,9 +201,23 @@ final class PopupRowsView: NSView {
                 text.addAttributes([.font: boldFont, .foregroundColor: NSColor.labelColor], range: NSRange(r, in: label))
             }
             let left = pad + 48
+            let avail = bounds.width - left - pad - 8
             let lh = text.size().height
-            text.draw(with: NSRect(x: left, y: top + (rowH - lh) / 2, width: bounds.width - left - pad - 8, height: lh),
+            let labelW = row.preview == nil ? avail : min(ceil(text.size().width), avail * 0.6)
+            text.draw(with: NSRect(x: left, y: top + (rowH - lh) / 2, width: labelW, height: lh),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            if let preview = row.preview, !preview.isEmpty {
+                let px = left + labelW + 10
+                let pw = bounds.width - px - pad - 8
+                if pw > 24 {
+                    let p = NSAttributedString(string: preview, attributes: [
+                        .font: previewFont, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: para,
+                    ])
+                    let ph = p.size().height
+                    p.draw(with: NSRect(x: px, y: top + (rowH - ph) / 2, width: pw, height: ph),
+                           options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                }
+            }
         }
     }
 

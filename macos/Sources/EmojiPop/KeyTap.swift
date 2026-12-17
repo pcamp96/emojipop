@@ -5,10 +5,27 @@ import AppKit
 import Carbon
 import EmojiPopCore
 
+/// One suggestion as the popup draws it.
+struct PopupRow: Equatable {
+    enum Icon: Equatable {
+        case emoji(String)
+        case text
+        /// Full path of the image file.
+        case image(String)
+    }
+
+    var icon: Icon
+    /// The shortcode shown as `:alias:`.
+    var alias: String
+    /// First line of a text snippet.
+    var preview: String?
+    var custom: Bool
+}
+
 /// What the popup draws, published by the tap thread.
 struct Snapshot: Equatable {
     var visible = false
-    var rows: [Int] = []
+    var rows: [PopupRow] = []
     var sel = 0
     var token: UInt64 = 0
     var query = ""
@@ -32,6 +49,8 @@ final class KeyTap {
     private var engine = Engine()
     private var swallowUp: Int64?
     private var last = Snapshot()
+    /// Whether built-in emoji were offered for the current key (false in skipped apps).
+    private var builtins = true
 
     private init() {}
 
@@ -109,15 +128,38 @@ final class KeyTap {
 
     private func withEngine<R>(_ f: (inout Engine, Ctx) -> R) -> R {
         let s = SettingsStore.shared.value
-        let ctx = Ctx(db: EmojiDB.all, usage: s.usage, skinTone: s.clampedSkinTone, minQuery: s.clampedMinChars)
+        let ctx = Ctx(db: EmojiDB.all, usage: s.usage, skinTone: s.clampedSkinTone, minQuery: s.clampedMinChars,
+                      custom: SettingsStore.shared.availableCustom(s.custom), builtins: builtins)
         let r = f(&engine, ctx)
-        publish()
+        publish(ctx)
         return r
     }
 
-    private func publish() {
+    static func rows(_ matches: [Match], _ ctx: Ctx, query q: String) -> [PopupRow] {
+        matches.compactMap { m in
+            switch m {
+            case .builtin(let i):
+                guard i < ctx.db.count else { return nil }
+                let e = ctx.db[i]
+                // Show the alias that matched what was typed.
+                let alias = e.aliases.first { $0.contains(q) } ?? e.name
+                return PopupRow(icon: .emoji(EmojiData.withSkinTone(e, ctx.skinTone)), alias: alias, preview: nil, custom: false)
+            case .custom(let i):
+                guard i < ctx.custom.count else { return nil }
+                let e = ctx.custom[i]
+                switch e.kind {
+                case .emoji(let s): return PopupRow(icon: .emoji(s), alias: e.name, preview: nil, custom: true)
+                case .text(let t): return PopupRow(icon: .text, alias: e.name, preview: CustomShortcuts.firstLine(t), custom: true)
+                case .image(let f): return PopupRow(icon: .image(SettingsStore.shared.imageURL(f).path), alias: e.name, preview: nil, custom: true)
+                }
+            }
+        }
+    }
+
+    private func publish(_ ctx: Ctx? = nil) {
         let e = engine
-        let snap = Snapshot(visible: e.visible, rows: e.visible ? e.matches : [], sel: e.sel, token: e.token, query: e.query)
+        let rows = e.visible && ctx != nil ? KeyTap.rows(e.matches, ctx!, query: e.query) : []
+        let snap = Snapshot(visible: e.visible && !rows.isEmpty, rows: rows, sel: e.sel, token: e.token, query: e.query)
         // Only bother the UI when something it draws changed.
         let changed = last.visible != snap.visible
             || (snap.visible && (last.rows != snap.rows || last.sel != snap.sel || last.token != snap.token || last.query != snap.query))
@@ -168,11 +210,24 @@ final class KeyTap {
         if event.getIntegerValueField(.eventSourceUserData) == KeyTap.magic {
             return Unmanaged.passUnretained(event)
         }
-        // Password fields and other secure input: stay out entirely.
-        if !enabled.value || Exclusions.shared.blocked.value || IsSecureEventInputEnabled() {
+        // Password fields and other secure input, and our own windows: stay out entirely.
+        if !enabled.value || Exclusions.shared.ownApp.value || IsSecureEventInputEnabled() {
             resetEngine()
             swallowUp = nil
             return Unmanaged.passUnretained(event)
+        }
+        // Skipped apps and sites: only the user's own shortcuts, if they asked for that.
+        if Exclusions.shared.blocked.value {
+            let s = SettingsStore.shared.value
+            if !s.customInSkipped || s.custom.isEmpty {
+                resetEngine()
+                swallowUp = nil
+                return Unmanaged.passUnretained(event)
+            }
+            if builtins { builtins = false; resetEngine() }
+        } else if !builtins {
+            builtins = true
+            resetEngine()
         }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         if type == .keyUp {
@@ -228,12 +283,14 @@ final class KeyTap {
 
     // MARK: Typing the replacement
 
-    private func post(_ e: CGEvent?) {
+    static func post(_ e: CGEvent?, flags: CGEventFlags = []) {
         guard let e else { return }
-        e.flags = []
+        e.flags = flags
         e.setIntegerValueField(.eventSourceUserData, value: KeyTap.magic)
         e.post(tap: .cghidEventTap)
     }
+
+    private func post(_ e: CGEvent?) { KeyTap.post(e) }
 
     private func send(_ c: Commit) {
         let src = CGEventSource(stateID: .privateState)
@@ -242,9 +299,25 @@ final class KeyTap {
             post(CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_Delete), keyDown: true))
             post(CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_Delete), keyDown: false))
         }
-        // Give the app a moment to apply the deletions before the emoji arrives.
+        // Give the app a moment to apply the deletions before the replacement arrives.
         usleep(8_000)
-        for chunk in KeyTap.chunks(c.text) {
+        switch c.kind {
+        case .emoji:
+            type(c.text, src)
+        case .text where !CustomShortcuts.shouldPaste(c.text):
+            type(c.text, src)
+        case .text:
+            let text = c.text
+            DispatchQueue.main.async { Paster.paste(text: text) }
+        case .image:
+            let url = SettingsStore.shared.imageURL(c.text)
+            DispatchQueue.main.async { Paster.paste(image: url) }
+        }
+        SettingsStore.shared.update { $0.usage[c.name, default: 0] += 1 }
+    }
+
+    private func type(_ text: String, _ src: CGEventSource?) {
+        for chunk in KeyTap.chunks(text) {
             let units = Array(chunk.utf16)
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down)
@@ -252,7 +325,6 @@ final class KeyTap {
                 post(e)
             }
         }
-        SettingsStore.shared.update { $0.usage[c.name, default: 0] += 1 }
     }
 
     /// Splits text into pieces of at most 20 UTF-16 units (the limit per key event)
