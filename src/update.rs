@@ -72,6 +72,19 @@ pub fn release_page(v: &str) -> String {
     format!("https://github.com/pcamp96/emojipop/releases/tag/v{v}")
 }
 
+/// A day has passed since `last`, or the clock was set back past it.
+fn due(last: u64, now: u64) -> bool {
+    last > now || now - last >= DAY
+}
+
+/// At launch: a version already announced and still newer keeps its menu item without a request.
+pub fn restore_available() {
+    let v = settings::get().lock().unwrap().notified_version.clone();
+    if parse_version(&v).is_some_and(|p| p > running()) {
+        *AVAILABLE.lock().unwrap() = Some(v);
+    }
+}
+
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -171,7 +184,7 @@ fn get(url: &str, max: usize, timeout_ms: i32) -> Option<Vec<u8>> {
 pub fn check(notify: HWND, msg: u32, force: bool) {
     {
         let mut s = settings::get().lock().unwrap();
-        if s.update_check != Some(true) || (!force && now().saturating_sub(s.last_update_check) < DAY) {
+        if s.update_check != Some(true) || (!force && !due(s.last_update_check, now())) {
             return;
         }
         // Recorded before the request, so a failing network is tried at most once a day.
@@ -360,6 +373,14 @@ mod tests {
         big.extend(std::iter::repeat_n(b'x', 5000));
         big.extend(br#""}"#);
         assert_eq!(parse_feed(&big), None);
+    }
+
+    #[test]
+    fn daily() {
+        assert!(due(0, 1_000_000));
+        assert!(!due(1_000_000, 1_000_000 + DAY - 1));
+        assert!(due(1_000_000, 1_000_000 + DAY));
+        assert!(due(2_000_000, 1_000_000)); // clock set back
     }
 
     #[test]

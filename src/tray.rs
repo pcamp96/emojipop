@@ -287,6 +287,7 @@ pub fn create(hinst: HINSTANCE) -> bool {
         }
         SetTimer(Some(hwnd), TIMER_CHECK, 60_000, None);
         crate::update::cleanup();
+        crate::update::restore_available();
         let first_run = {
             let mut s = settings::get().lock().unwrap();
             let first = !s.welcomed;

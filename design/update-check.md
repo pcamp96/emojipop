@@ -41,7 +41,8 @@ Settings › General gets a checkbox **Check for updates once a day** bound to `
 ## The check
 
 - Only when `update_check` is `true`. At launch (after about 1 minute) and then on a timer (every few hours),
-  check if `now - last_update_check >= 24 h`. Set `last_update_check` before the request, so a failing network
+  check if `now - last_update_check >= 24 h` (a `last_update_check` in the future, after the clock was set
+  back, also counts as due). Set `last_update_check` before the request, so a failing network
   is never retried more than once a day.
 - `GET https://emojipop.campanale.me/version.json`. HTTPS only, no cookies, no cache, no credentials,
   `User-Agent: EmojiPop` (no version, no OS), 15 s timeout, read at most 4 KB. Nothing else is sent.
@@ -54,6 +55,7 @@ Settings › General gets a checkbox **Check for updates once a day** bound to `
 
 - The menu (tray menu on Windows, menu bar menu on the Mac) shows **Update to 0.4.2…** at the top for as
   long as the app runs.
+  At launch, if `notified_version` is newer than the running version, the item shows again without a request.
 - If `version != notified_version`: one system notification, "EmojiPop 0.4.2 is available. Click to update."
   Then `notified_version = version`.
 - Download URLs are built from the version, never taken from the file:
