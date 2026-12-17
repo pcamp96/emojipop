@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// Apps and sites with their own `:emoji:` picker, where EmojiPop stays out of the way.
@@ -21,6 +22,93 @@ pub struct Settings {
     pub excluded: Vec<String>,
     pub welcomed: bool,
     pub usage: HashMap<String, u32>,
+    /// The user's own shortcuts, in their order. Entries that don't parse are dropped on load.
+    #[serde(deserialize_with = "lenient_custom")]
+    pub custom: Vec<Custom>,
+    /// Offer the user's own shortcuts in skipped apps and sites.
+    pub custom_in_skipped: bool,
+}
+
+/// One of "your shortcuts": a name plus exactly one of emoji, text or image.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Custom {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// File name inside the images folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Content<'a> {
+    Emoji(&'a str),
+    Text(&'a str),
+    Image(&'a str),
+}
+
+impl Custom {
+    /// What it inserts, or `None` if the entry is invalid.
+    pub fn content(&self) -> Option<Content<'_>> {
+        if normalize_name(&self.name).as_deref() != Some(self.name.as_str()) {
+            return None;
+        }
+        match (&self.emoji, &self.text, &self.image) {
+            (Some(e), None, None) if !e.is_empty() => Some(Content::Emoji(e)),
+            (None, Some(t), None) if !t.is_empty() => Some(Content::Text(t)),
+            (None, None, Some(f)) if is_plain_file_name(f) => Some(Content::Image(f)),
+            _ => None,
+        }
+    }
+
+    pub fn usage_key(&self) -> String {
+        format!("custom:{}", self.name)
+    }
+}
+
+pub const MAX_NAME: usize = 40;
+pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+
+/// `:LoL:` -> `lol`. `None` if empty, too long or has characters a shortcode can't have.
+pub fn normalize_name(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    let t = t.strip_prefix(':').unwrap_or(t);
+    let t = t.strip_suffix(':').unwrap_or(t);
+    let n = t.to_lowercase();
+    (!n.is_empty() && n.chars().count() <= MAX_NAME && n.chars().all(crate::data::is_shortcode_char))
+        .then_some(n)
+}
+
+/// Why a typed shortcode can't be saved, or `None`. `others` are the other entries' names.
+pub fn name_problem(raw: &str, others: &[&str]) -> Option<String> {
+    let t = raw.trim();
+    if t.trim_matches(':').is_empty() {
+        return Some("Enter a shortcode.".into());
+    }
+    let Some(n) = normalize_name(t) else {
+        return Some(if t.trim_matches(':').chars().count() > MAX_NAME {
+            format!("Use at most {MAX_NAME} characters.")
+        } else {
+            "Use only letters, digits, _ + and -.".into()
+        });
+    };
+    others.iter().any(|o| o.eq_ignore_ascii_case(&n)).then(|| format!(":{n}: is already one of your shortcuts."))
+}
+
+fn is_plain_file_name(f: &str) -> bool {
+    !f.is_empty() && !f.contains(['/', '\\', ':']) && !f.starts_with('.')
+}
+
+fn lenient_custom<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Custom>, D::Error> {
+    let raw = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Array(items) = raw else { return Ok(Vec::new()) };
+    Ok(items
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<Custom>(v).ok())
+        .filter(|c| c.content().is_some())
+        .collect())
 }
 
 impl Default for Settings {
@@ -32,6 +120,8 @@ impl Default for Settings {
             excluded: DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect(),
             welcomed: false,
             usage: HashMap::new(),
+            custom: Vec::new(),
+            custom_in_skipped: true,
         }
     }
 }
@@ -70,9 +160,68 @@ pub fn site_matches(host: &str, rule_host: &str) -> bool {
     host == rule_host || host.ends_with(&format!(".{rule_host}"))
 }
 
-fn path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("EmojiPop").join("settings.json"))
+pub fn dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("EmojiPop"))
 }
+
+fn path() -> Option<PathBuf> {
+    dir().map(|d| d.join("settings.json"))
+}
+
+pub fn images_dir() -> Option<PathBuf> {
+    dir().map(|d| d.join("images"))
+}
+
+/// `PNG` -> `png`, `jpeg` -> `jpg`; `None` if not an allowed image type.
+pub fn image_ext(file: &Path) -> Option<&'static str> {
+    match file.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("png"),
+        "jpg" | "jpeg" => Some("jpg"),
+        "gif" => Some("gif"),
+        _ => None,
+    }
+}
+
+/// `<name>.<ext>`, or `<name>-2.<ext>`, `-3`... while `taken` says so.
+pub fn unique_file_name(name: &str, ext: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut candidate = format!("{name}.{ext}");
+    let mut n = 2;
+    while taken(&candidate) {
+        candidate = format!("{name}-{n}.{ext}");
+        n += 1;
+    }
+    candidate
+}
+
+/// Copies a picked image into the images folder; returns the stored file name.
+pub fn import_image(src: &Path, name: &str) -> Result<String, String> {
+    import_image_into(src, name, &images_dir().ok_or("No settings folder.")?)
+}
+
+pub fn import_image_into(src: &Path, name: &str, dir: &Path) -> Result<String, String> {
+    let ext = image_ext(src).ok_or("Choose a PNG, JPG or GIF file.")?;
+    let len = std::fs::metadata(src).map_err(|_| "That file can't be read.")?.len();
+    if len > MAX_IMAGE_BYTES {
+        return Err("That image is over 10 MB. Choose a smaller one.".into());
+    }
+    std::fs::create_dir_all(dir).map_err(|_| "The images folder can't be created.")?;
+    let file = unique_file_name(name, ext, |f| dir.join(f).exists());
+    std::fs::copy(src, dir.join(&file)).map_err(|_| "That file can't be copied.")?;
+    Ok(file)
+}
+
+/// Deletes an image file once no entry in `custom` points to it any more.
+pub fn remove_image_if_unused(file: &str, custom: &[Custom]) {
+    if is_plain_file_name(file)
+        && !custom.iter().any(|c| c.image.as_deref() == Some(file))
+        && let Some(d) = images_dir()
+    {
+        let _ = std::fs::remove_file(d.join(file));
+    }
+}
+
+/// Bumped on every save, so caches built from settings know when to rebuild.
+pub static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub fn get() -> &'static Mutex<Settings> {
     static S: OnceLock<Mutex<Settings>> = OnceLock::new();
@@ -86,6 +235,7 @@ pub fn get() -> &'static Mutex<Settings> {
 }
 
 pub fn save() {
+    GENERATION.fetch_add(1, Ordering::SeqCst);
     let snapshot = get().lock().unwrap().clone();
     if let Some(p) = path() {
         if let Some(dir) = p.parent() {
@@ -130,5 +280,70 @@ mod tests {
         assert_eq!(s.skin_tone, 3);
         assert_eq!(s.min_chars, 2);
         assert!(s.excluded.iter().any(|e| e == "x.com"));
+        assert!(s.custom.is_empty());
+        assert!(s.custom_in_skipped);
+    }
+
+    #[test]
+    fn custom_round_trip() {
+        let json = r#"{"custom":[{"name":"lol","emoji":"😂"},{"name":"shrug","text":"¯\\_(ツ)_/¯"},
+            {"name":"partyparrot","image":"partyparrot.gif"}],"custom_in_skipped":false}"#;
+        let s: Settings = serde_json::from_str(json).unwrap();
+        assert_eq!(s.custom.len(), 3);
+        assert_eq!(s.custom[0].content(), Some(Content::Emoji("😂")));
+        assert_eq!(s.custom[1].content(), Some(Content::Text("¯\\_(ツ)_/¯")));
+        assert_eq!(s.custom[2].content(), Some(Content::Image("partyparrot.gif")));
+        assert!(!s.custom_in_skipped);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.custom, s.custom);
+        assert!(!serde_json::to_string(&s.custom[0]).unwrap().contains("text"));
+    }
+
+    #[test]
+    fn invalid_custom_entries_are_ignored() {
+        let json = r#"{"skin_tone":2,"custom":[{"name":"a","emoji":"😀","text":"x"},{"name":"b"},
+            {"name":"Bad Name","emoji":"😀"},{"name":"ok","emoji":"👍"},{"name":"p","image":"../x.png"},7]}"#;
+        let s: Settings = serde_json::from_str(json).unwrap();
+        assert_eq!(s.skin_tone, 2);
+        assert_eq!(s.custom.len(), 1);
+        assert_eq!(s.custom[0].name, "ok");
+        let s: Settings = serde_json::from_str(r#"{"skin_tone":4,"custom":"nope"}"#).unwrap();
+        assert_eq!(s.skin_tone, 4);
+        assert!(s.custom.is_empty());
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(normalize_name(":LoL:").as_deref(), Some("lol"));
+        assert_eq!(normalize_name(" party_parrot+1 ").as_deref(), Some("party_parrot+1"));
+        assert_eq!(normalize_name("two words"), None);
+        assert_eq!(normalize_name("::"), None);
+        assert_eq!(normalize_name(&"a".repeat(41)), None);
+        assert!(normalize_name(&"a".repeat(40)).is_some());
+        assert_eq!(name_problem("", &[]).as_deref(), Some("Enter a shortcode."));
+        assert!(name_problem("Lol", &["lol"]).unwrap().contains("already"));
+        assert!(name_problem("lol", &["shrug"]).is_none());
+        assert!(name_problem("l o l", &[]).unwrap().contains("letters"));
+    }
+
+    #[test]
+    fn image_files() {
+        assert_eq!(image_ext(Path::new("a.JPEG")), Some("jpg"));
+        assert_eq!(image_ext(Path::new("a.Gif")), Some("gif"));
+        assert_eq!(image_ext(Path::new("a.webp")), None);
+        let taken = ["parrot.gif", "parrot-2.gif"];
+        assert_eq!(unique_file_name("parrot", "gif", |f| taken.contains(&f)), "parrot-3.gif");
+        assert_eq!(unique_file_name("cat", "png", |f| taken.contains(&f)), "cat.png");
+
+        let tmp = std::env::temp_dir().join(format!("emojipop-test-{}", std::process::id()));
+        let src = tmp.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("Pic.JPEG"), b"x").unwrap();
+        let dir = tmp.join("images");
+        assert_eq!(import_image_into(&src.join("Pic.JPEG"), "cat", &dir).unwrap(), "cat.jpg");
+        assert_eq!(import_image_into(&src.join("Pic.JPEG"), "cat", &dir).unwrap(), "cat-2.jpg");
+        std::fs::write(src.join("a.txt"), b"x").unwrap();
+        assert!(import_image_into(&src.join("a.txt"), "cat", &dir).is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

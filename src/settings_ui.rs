@@ -1,4 +1,5 @@
-//! The Settings window: general options and the list of apps and websites to stay out of.
+//! The Settings window: general options, the user's own shortcuts, and the list of apps and
+//! websites to stay out of.
 
 use crate::{context, hook, settings, tray};
 use std::cell::Cell;
@@ -25,6 +26,8 @@ const ID_CLEAR: i32 = 110;
 const ID_CLOSE: i32 = 111;
 const ID_LINK: i32 = 112;
 const ID_RESTORE: i32 = 113;
+const ID_SHORTCUTS: i32 = 114;
+const ID_SHORTCUTS_SUMMARY: i32 = 115;
 const ID_APP_MENU: usize = 1000;
 
 /// Posted to the settings window when something outside it changed a setting.
@@ -33,7 +36,9 @@ pub const WM_APP_SYNC: u32 = WM_APP + 40;
 const TONES: [&str; 6] = ["Default (yellow)", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"];
 const MINS: [&str; 3] = ["1 letter", "2 letters", "3 letters"];
 const W: i32 = 460;
-const H: i32 = 560;
+const H: i32 = 636;
+/// How far the exclusions and footer moved down to make room for "Your shortcuts".
+const DY: i32 = 76;
 
 thread_local! {
     static HWND_CELL: Cell<isize> = const { Cell::new(0) };
@@ -47,7 +52,7 @@ pub fn hwnd() -> Option<HWND> {
     (h != 0).then_some(HWND(h as *mut _))
 }
 
-fn s(v: i32) -> i32 {
+pub(crate) fn s(v: i32) -> i32 {
     v * DPI.get() as i32 / 96
 }
 
@@ -55,15 +60,15 @@ fn item(id: i32) -> HWND {
     unsafe { GetDlgItem(hwnd(), id).unwrap_or_default() }
 }
 
-fn send(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+pub(crate) fn send(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
     unsafe { SendMessageW(h, msg, Some(WPARAM(wp)), Some(LPARAM(lp))).0 }
 }
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn control(parent: HWND, class: PCWSTR, text: &str, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, id: i32, x: i32, y: i32, w: i32, h: i32) -> HWND {
+pub(crate) fn control(parent: HWND, class: PCWSTR, text: &str, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, id: i32, x: i32, y: i32, w: i32, h: i32) -> HWND {
     unsafe {
         let t = HSTRING::from(text);
         let c = CreateWindowExW(
@@ -121,6 +126,14 @@ fn sync() {
     send(item(ID_STARTUP), BM_SETCHECK, if tray::startup_enabled() { 1 } else { 0 }, 0);
     send(item(ID_TONE), CB_SETCURSEL, st.skin_tone.min(5) as usize, 0);
     send(item(ID_MIN), CB_SETCURSEL, (st.min_chars.clamp(1, 3) - 1) as usize, 0);
+    let summary = if st.custom.is_empty() {
+        "Give an emoji your own name, or add text snippets and images.".to_owned()
+    } else {
+        st.custom.iter().map(|c| format!(":{}:", c.name)).collect::<Vec<_>>().join("  ")
+    };
+    unsafe {
+        let _ = SetWindowTextW(item(ID_SHORTCUTS_SUMMARY), &HSTRING::from(summary));
+    }
     fill_list();
 }
 
@@ -290,8 +303,24 @@ fn build(hwnd: HWND) {
             send(min, CB_ADDSTRING, 0, w.as_ptr() as isize);
         }
 
+        // Your shortcuts
+        control(hwnd, w!("BUTTON"), "Your shortcuts", group, none, -1, 16, 234, W - 32, 64);
+        control(
+            hwnd,
+            w!("STATIC"),
+            "",
+            WINDOW_STYLE(0x4000), // SS_ENDELLIPSIS
+            none,
+            ID_SHORTCUTS_SUMMARY,
+            32,
+            262,
+            276,
+            20,
+        );
+        control(hwnd, w!("BUTTON"), "Edit shortcuts…", push, none, ID_SHORTCUTS, 322, 257, 108, 28);
+
         // Exclusions
-        control(hwnd, w!("BUTTON"), "Turned off in these apps and websites", group, none, -1, 16, 234, W - 32, 266);
+        control(hwnd, w!("BUTTON"), "Turned off in these apps and websites", group, none, -1, 16, 234 + DY, W - 32, 266);
         control(
             hwnd,
             w!("STATIC"),
@@ -300,7 +329,7 @@ fn build(hwnd: HWND) {
             none,
             -1,
             32,
-            258,
+            258 + DY,
             400,
             20,
         );
@@ -312,13 +341,13 @@ fn build(hwnd: HWND) {
             WS_EX_CLIENTEDGE,
             ID_LIST,
             32,
-            284,
+            284 + DY,
             280,
             164,
         );
-        control(hwnd, w!("BUTTON"), "Add open app…", push, none, ID_ADDAPP, 322, 284, 108, 28);
-        control(hwnd, w!("BUTTON"), "Remove", push, none, ID_REMOVE, 322, 318, 108, 28);
-        control(hwnd, w!("BUTTON"), "Restore defaults", push, none, ID_RESTORE, 322, 420, 108, 28);
+        control(hwnd, w!("BUTTON"), "Add open app…", push, none, ID_ADDAPP, 322, 284 + DY, 108, 28);
+        control(hwnd, w!("BUTTON"), "Remove", push, none, ID_REMOVE, 322, 318 + DY, 108, 28);
+        control(hwnd, w!("BUTTON"), "Restore defaults", push, none, ID_RESTORE, 322, 420 + DY, 108, 28);
         let edit = control(
             hwnd,
             w!("EDIT"),
@@ -327,16 +356,16 @@ fn build(hwnd: HWND) {
             WS_EX_CLIENTEDGE,
             ID_EDIT,
             32,
-            458,
+            458 + DY,
             280,
             26,
         );
         let cue = wide("App (slack.exe) or website (example.com)");
         send(edit, EM_SETCUEBANNER, 1, cue.as_ptr() as isize);
-        control(hwnd, w!("BUTTON"), "Add", push, none, ID_ADD, 322, 457, 108, 28);
+        control(hwnd, w!("BUTTON"), "Add", push, none, ID_ADD, 322, 457 + DY, 108, 28);
 
         // Footer
-        control(hwnd, w!("BUTTON"), "Clear usage history", push, none, ID_CLEAR, 16, 514, 150, 28);
+        control(hwnd, w!("BUTTON"), "Clear usage history", push, none, ID_CLEAR, 16, 514 + DY, 150, 28);
         control(
             hwnd,
             w!("SysLink"),
@@ -345,11 +374,11 @@ fn build(hwnd: HWND) {
             none,
             ID_LINK,
             182,
-            520,
+            520 + DY,
             160,
             22,
         );
-        control(hwnd, w!("BUTTON"), "Close", WINDOW_STYLE(BS_DEFPUSHBUTTON as u32) | WS_TABSTOP, none, ID_CLOSE, W - 16 - 96, 514, 96, 28);
+        control(hwnd, w!("BUTTON"), "Close", WINDOW_STYLE(BS_DEFPUSHBUTTON as u32) | WS_TABSTOP, none, ID_CLOSE, W - 16 - 96, 514 + DY, 96, 28);
     }
     sync();
 }
@@ -384,6 +413,11 @@ fn on_command(id: i32, code: u32) {
         ID_ADD => add_from_edit(),
         ID_REMOVE => remove_selected(),
         ID_ADDAPP => show_app_menu(),
+        ID_SHORTCUTS => {
+            if let Some(h) = hwnd() {
+                crate::shortcuts_ui::show(h);
+            }
+        }
         ID_RESTORE => {
             settings::get().lock().unwrap().excluded =
                 settings::DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect();
@@ -465,7 +499,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 pub fn notify_changed() {
-    if let Some(h) = hwnd() {
+    for h in [hwnd(), crate::shortcuts_ui::list_hwnd()].into_iter().flatten() {
         unsafe {
             let _ = PostMessageW(Some(h), WM_APP_SYNC, WPARAM(0), LPARAM(0));
         }

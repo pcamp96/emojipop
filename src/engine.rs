@@ -2,6 +2,7 @@
 //! suggestions, which keys to swallow, and what to replace. No Win32 in here.
 
 use crate::data::{self, Emoji};
+use crate::settings::{Content, Custom};
 use std::collections::HashMap;
 
 /// Default shortcode characters typed before the popup appears (`:` + 2).
@@ -30,11 +31,43 @@ pub enum Verdict {
     Swallow,
 }
 
+/// Longest text snippet that is typed as key events; longer ones are pasted.
+pub const MAX_TYPED_TEXT: usize = 200;
+
+/// One popup row: a built-in emoji (index into the db) or one of the user's shortcuts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Hit {
+    Emoji(usize),
+    Custom(usize),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Insert {
+    /// Typed as Unicode key events.
+    Type(String),
+    /// Text put on the clipboard and pasted.
+    Paste(String),
+    /// An image file name in the images folder, pasted.
+    Image(String),
+}
+
+impl Insert {
+    /// A snippet is typed when it's one short line, pasted otherwise.
+    pub fn text(t: &str) -> Insert {
+        if t.contains(['\n', '\r']) || t.chars().count() > MAX_TYPED_TEXT {
+            Insert::Paste(t.to_owned())
+        } else {
+            Insert::Type(t.to_owned())
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Commit {
-    /// Characters to delete before typing: the colon and the query.
+    /// Characters to delete before inserting: the colon and the query.
     pub backspaces: usize,
-    pub text: String,
+    pub insert: Insert,
+    /// Key for the usage count: the emoji's name or `custom:<name>`.
     pub name: String,
 }
 
@@ -44,7 +77,7 @@ pub struct Engine {
     query: String,
     prev_word_char: bool,
     dismissed: bool,
-    pub matches: Vec<usize>,
+    pub matches: Vec<Hit>,
     pub sel: usize,
     /// Characters before suggestions show; 0 means MIN_QUERY.
     min_query: usize,
@@ -57,6 +90,10 @@ pub struct Ctx<'a> {
     pub usage: &'a HashMap<String, u32>,
     pub skin_tone: u8,
     pub min_query: usize,
+    /// The user's valid shortcuts (image entries only when their file exists).
+    pub custom: &'a [Custom],
+    /// False in skipped apps: only the user's shortcuts are offered.
+    pub builtin: bool,
 }
 
 impl Engine {
@@ -83,21 +120,36 @@ impl Engine {
     }
 
     fn refresh(&mut self, ctx: &Ctx) {
-        self.matches = if self.query.len() >= self.min() {
-            data::search(ctx.db, &self.query, ctx.usage, MAX_ROWS)
-        } else {
-            Vec::new()
-        };
+        self.matches.clear();
+        if self.query.len() >= self.min() {
+            let custom = data::search_custom(ctx.custom, &self.query, ctx.usage, MAX_ROWS);
+            self.matches.extend(custom.into_iter().map(Hit::Custom));
+            if ctx.builtin && self.matches.len() < MAX_ROWS {
+                let rest = data::search(ctx.db, &self.query, ctx.usage, MAX_ROWS - self.matches.len());
+                self.matches.extend(rest.into_iter().map(Hit::Emoji));
+            }
+        }
         self.sel = 0;
     }
 
-    fn commit(&mut self, idx: usize, ctx: &Ctx) -> Commit {
-        let e = &ctx.db[idx];
-        let c = Commit {
-            backspaces: self.query.chars().count() + 1,
-            text: data::with_skin_tone(e, ctx.skin_tone),
-            name: e.name().to_owned(),
+    fn commit(&mut self, hit: Hit, ctx: &Ctx) -> Commit {
+        let (insert, name) = match hit {
+            Hit::Emoji(i) => {
+                let e = &ctx.db[i];
+                (Insert::Type(data::with_skin_tone(e, ctx.skin_tone)), e.name().to_owned())
+            }
+            Hit::Custom(i) => {
+                let c = &ctx.custom[i];
+                let insert = match c.content() {
+                    Some(Content::Emoji(e)) => Insert::Type(e.to_owned()),
+                    Some(Content::Text(t)) => Insert::text(t),
+                    Some(Content::Image(f)) => Insert::Image(f.to_owned()),
+                    None => Insert::Type(String::new()),
+                };
+                (insert, c.usage_key())
+            }
         };
+        let c = Commit { backspaces: self.query.chars().count() + 1, insert, name };
         self.reset();
         c
     }
@@ -107,8 +159,8 @@ impl Engine {
         if !self.visible() {
             return None;
         }
-        let idx = *self.matches.get(row)?;
-        Some(self.commit(idx, ctx))
+        let hit = *self.matches.get(row)?;
+        Some(self.commit(hit, ctx))
     }
 
     pub fn key(&mut self, key: Key, ctx: &Ctx) -> (Verdict, Option<Commit>) {
@@ -125,8 +177,8 @@ impl Engine {
                     return (Swallow, None);
                 }
                 Key::Accept => {
-                    let idx = self.matches[self.sel];
-                    return (Swallow, Some(self.commit(idx, ctx)));
+                    let hit = self.matches[self.sel];
+                    return (Swallow, Some(self.commit(hit, ctx)));
                 }
                 Key::Escape => {
                     self.dismissed = true;
@@ -138,8 +190,13 @@ impl Engine {
         match key {
             Key::Char(':') => {
                 if self.active && !self.query.is_empty() {
-                    if let Some(idx) = data::exact(ctx.db, &self.query) {
-                        return (Swallow, Some(self.commit(idx, ctx)));
+                    let hit = match ctx.custom.iter().position(|c| c.name == self.query) {
+                        Some(i) => Some(Hit::Custom(i)),
+                        None if ctx.builtin => data::exact(ctx.db, &self.query).map(Hit::Emoji),
+                        None => None,
+                    };
+                    if let Some(hit) = hit {
+                        return (Swallow, Some(self.commit(hit, ctx)));
                     }
                     // "12:30:45" or a word that isn't a shortcode: don't start a new token.
                     self.reset();
@@ -191,12 +248,19 @@ mod tests {
         DB.get_or_init(data::load)
     }
 
+    fn ctx(usage: &HashMap<String, u32>) -> Ctx<'_> {
+        Ctx { db: db(), usage, skin_tone: 0, min_query: 2, custom: &[], builtin: true }
+    }
+
     fn typ(e: &mut Engine, s: &str) -> Option<Commit> {
         let usage = HashMap::new();
-        let ctx = Ctx { db: db(), usage: &usage, skin_tone: 0, min_query: 2 };
+        typ_ctx(e, s, &ctx(&usage))
+    }
+
+    fn typ_ctx(e: &mut Engine, s: &str, ctx: &Ctx) -> Option<Commit> {
         let mut last = None;
         for c in s.chars() {
-            let (_, commit) = e.key(Key::Char(c), &ctx);
+            let (_, commit) = e.key(Key::Char(c), ctx);
             if commit.is_some() {
                 last = commit;
             }
@@ -206,7 +270,7 @@ mod tests {
 
     fn press(e: &mut Engine, k: Key) -> (Verdict, Option<Commit>) {
         let usage = HashMap::new();
-        e.key(k, &Ctx { db: db(), usage: &usage, skin_tone: 0, min_query: 2 })
+        e.key(k, &ctx(&usage))
     }
 
     #[test]
@@ -226,7 +290,7 @@ mod tests {
         let (v, c) = press(&mut e, Key::Accept);
         assert_eq!(v, Verdict::Swallow);
         let c = c.unwrap();
-        assert_eq!(c.text, "🔥");
+        assert_eq!(c.insert, Insert::Type("🔥".into()));
         assert_eq!(c.backspaces, 5);
         assert!(!e.visible());
     }
@@ -248,7 +312,7 @@ mod tests {
     fn closing_colon_completes_exact() {
         let mut e = Engine::default();
         let c = typ(&mut e, "nice :tada:").unwrap();
-        assert_eq!(c.text, "🎉");
+        assert_eq!(c.insert, Insert::Type("🎉".into()));
         assert_eq!(c.backspaces, 5);
     }
 
@@ -309,7 +373,7 @@ mod tests {
     fn min_query_setting() {
         let mut e = Engine::default();
         let usage = HashMap::new();
-        let ctx = Ctx { db: db(), usage: &usage, skin_tone: 0, min_query: 1 };
+        let ctx = Ctx { min_query: 1, ..ctx(&usage) };
         e.key(Key::Char(':'), &ctx);
         e.key(Key::Char('f'), &ctx);
         assert!(e.visible());
@@ -325,9 +389,94 @@ mod tests {
         let mut e = Engine::default();
         typ(&mut e, ":thumbs");
         let usage = HashMap::new();
-        let ctx = Ctx { db: db(), usage: &usage, skin_tone: 2, min_query: 2 };
+        let ctx = Ctx { skin_tone: 2, ..ctx(&usage) };
         let c = e.pick(0, &ctx).unwrap();
-        assert_eq!(c.text, "👍🏼");
+        assert_eq!(c.insert, Insert::Type("👍🏼".into()));
         assert_eq!(c.backspaces, 7);
+    }
+
+    fn mine() -> Vec<Custom> {
+        vec![
+            Custom { name: "lol".into(), emoji: Some("😂".into()), ..Default::default() },
+            Custom { name: "shrug".into(), text: Some(r"¯\_(ツ)_/¯".into()), ..Default::default() },
+            Custom { name: "sig".into(), text: Some("Thanks,\nPat".into()), ..Default::default() },
+            Custom { name: "partyparrot".into(), image: Some("partyparrot.gif".into()), ..Default::default() },
+            Custom { name: "fire".into(), emoji: Some("🚒".into()), ..Default::default() },
+        ]
+    }
+
+    #[test]
+    fn custom_ranks_above_builtin() {
+        let usage = HashMap::new();
+        let custom = mine();
+        let ctx = Ctx { custom: &custom, ..ctx(&usage) };
+        let mut e = Engine::default();
+        typ_ctx(&mut e, ":lo", &ctx);
+        assert_eq!(e.matches[0], Hit::Custom(0));
+        assert!(e.matches[1..].iter().all(|h| matches!(h, Hit::Emoji(_))));
+        assert!(e.matches.len() <= MAX_ROWS);
+        let (_, c) = e.key(Key::Accept, &ctx);
+        let c = c.unwrap();
+        assert_eq!(c.insert, Insert::Type("😂".into()));
+        assert_eq!(c.name, "custom:lol");
+        assert_eq!(c.backspaces, 3);
+    }
+
+    #[test]
+    fn closing_colon_prefers_custom() {
+        let usage = HashMap::new();
+        let custom = mine();
+        let ctx = Ctx { custom: &custom, ..ctx(&usage) };
+        let mut e = Engine::default();
+        assert_eq!(typ_ctx(&mut e, "hot :fire:", &ctx).unwrap().insert, Insert::Type("🚒".into()));
+        let c = typ_ctx(&mut e, " :partyparrot:", &ctx).unwrap();
+        assert_eq!(c.insert, Insert::Image("partyparrot.gif".into()));
+        assert_eq!(c.backspaces, 12);
+        // Built-in names still work.
+        assert_eq!(typ_ctx(&mut e, " :tada:", &ctx).unwrap().insert, Insert::Type("🎉".into()));
+    }
+
+    #[test]
+    fn skipped_apps_offer_only_custom() {
+        let usage = HashMap::new();
+        let custom = mine();
+        let ctx = Ctx { custom: &custom, builtin: false, ..ctx(&usage) };
+        let mut e = Engine::default();
+        typ_ctx(&mut e, ":lo", &ctx);
+        assert_eq!(e.matches, vec![Hit::Custom(0)]);
+        e.reset();
+        typ_ctx(&mut e, ":smi", &ctx);
+        assert!(!e.visible());
+        assert!(typ_ctx(&mut e, " :tada:", &ctx).is_none());
+        assert!(typ_ctx(&mut e, " :shrug:", &ctx).is_some());
+    }
+
+    #[test]
+    fn custom_usage_boost() {
+        let custom = vec![
+            Custom { name: "aaa".into(), emoji: Some("😀".into()), ..Default::default() },
+            Custom { name: "aab".into(), emoji: Some("😁".into()), ..Default::default() },
+        ];
+        let mut usage = HashMap::new();
+        let mut e = Engine::default();
+        typ_ctx(&mut e, ":aa", &Ctx { custom: &custom, ..ctx(&usage) });
+        assert_eq!(e.matches[0], Hit::Custom(0));
+        usage.insert("custom:aab".to_owned(), 5);
+        e.reset();
+        typ_ctx(&mut e, ":aa", &Ctx { custom: &custom, ..ctx(&usage) });
+        assert_eq!(e.matches[0], Hit::Custom(1));
+    }
+
+    #[test]
+    fn text_typed_or_pasted() {
+        assert_eq!(Insert::text(r"¯\_(ツ)_/¯"), Insert::Type(r"¯\_(ツ)_/¯".into()));
+        assert_eq!(Insert::text("a\nb"), Insert::Paste("a\nb".into()));
+        assert!(matches!(Insert::text(&"x".repeat(200)), Insert::Type(_)));
+        assert!(matches!(Insert::text(&"x".repeat(201)), Insert::Paste(_)));
+        let usage = HashMap::new();
+        let custom = mine();
+        let ctx = Ctx { custom: &custom, ..ctx(&usage) };
+        let mut e = Engine::default();
+        assert_eq!(typ_ctx(&mut e, ":sig:", &ctx).unwrap().insert, Insert::Paste("Thanks,\nPat".into()));
     }
 }

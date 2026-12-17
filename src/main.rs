@@ -1,18 +1,21 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
-//! EmojiPop: type `:name` anywhere on Windows and pick an emoji from a popup.
+//! EmojiPop: type `:name` anywhere on Windows and pick an emoji, snippet or image from a popup.
 //!
 //! `EmojiPop.exe` starts it, or opens Settings if it's already running.
 //! `EmojiPop.exe --background` starts it without opening anything (used at sign-in).
 //! `EmojiPop.exe --quit` closes a running copy and waits for it to exit (used by the installer).
 
 mod caret;
+mod clipboard;
 mod context;
 mod data;
 mod engine;
 mod hook;
+mod image;
 mod popup;
 mod settings;
 mod settings_ui;
+mod shortcuts_ui;
 mod tray;
 
 use std::sync::OnceLock;
@@ -80,10 +83,9 @@ fn main() {
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            if let Some(dlg) = settings_ui::hwnd() {
-                if IsDialogMessageW(dlg, &msg).as_bool() {
-                    continue;
-                }
+            let windows = [shortcuts_ui::dialog_hwnd(), shortcuts_ui::list_hwnd(), settings_ui::hwnd()];
+            if windows.into_iter().flatten().any(|w| IsDialogMessageW(w, &msg).as_bool()) {
+                continue;
             }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);

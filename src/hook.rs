@@ -1,9 +1,10 @@
 //! The hook thread: owns the low-level keyboard/mouse hooks and the engine, and
 //! types the replacement with SendInput. It tells the UI thread what to show.
 
-use crate::engine::{Commit, Ctx, Engine, Key, Verdict};
-use crate::settings;
+use crate::engine::{Commit, Ctx, Engine, Hit, Insert, Key, Verdict};
+use crate::settings::{self, Content, Custom};
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 use windows::Win32::Foundation::*;
@@ -22,12 +23,28 @@ pub const WM_APP_UPDATE: u32 = WM_APP + 10;
 pub const WM_APP_USED: u32 = WM_APP + 11;
 
 /// Marks input we inject so our own hook ignores it.
-const MAGIC: usize = 0x454D_4F4A;
+pub const MAGIC: usize = 0x454D_4F4A;
+
+/// What the popup draws for one row; `label` is the shortcode without colons.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    Emoji { glyph: String, label: String },
+    Text { label: String, preview: String },
+    Image { label: String, path: PathBuf },
+}
+
+impl Row {
+    pub fn label(&self) -> &str {
+        match self {
+            Row::Emoji { label, .. } | Row::Text { label, .. } | Row::Image { label, .. } => label,
+        }
+    }
+}
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Snapshot {
     pub visible: bool,
-    pub rows: Vec<usize>,
+    pub rows: Vec<Row>,
     pub sel: usize,
     pub token: u64,
     pub query: String,
@@ -46,16 +63,64 @@ thread_local! {
     static ENGINE: RefCell<Engine> = RefCell::new(Engine::default());
     static PENDING: RefCell<Vec<Commit>> = const { RefCell::new(Vec::new()) };
     static SWALLOW_UP: Cell<Option<u32>> = const { Cell::new(None) };
+    /// The user's shortcuts that can be offered, rebuilt when settings change.
+    static CUSTOM: RefCell<(u64, Vec<Custom>)> = const { RefCell::new((u64::MAX, Vec::new())) };
+}
+
+/// Valid entries only, and image entries only while their file exists.
+fn usable_custom(all: &[Custom]) -> Vec<Custom> {
+    let dir = settings::images_dir();
+    all.iter()
+        .filter(|c| match c.content() {
+            Some(Content::Image(f)) => dir.as_ref().is_some_and(|d| d.join(f).is_file()),
+            Some(_) => true,
+            None => false,
+        })
+        .cloned()
+        .collect()
+}
+
+fn refresh_custom(s: &settings::Settings) {
+    let generation = settings::GENERATION.load(Ordering::SeqCst);
+    CUSTOM.with_borrow_mut(|c| {
+        if c.0 != generation {
+            *c = (generation, usable_custom(&s.custom));
+        }
+    });
+}
+
+fn row_for(hit: Hit, ctx: &Ctx, query: &str) -> Row {
+    match hit {
+        Hit::Emoji(i) => {
+            let e = &ctx.db[i];
+            // Show the alias that matched what was typed.
+            let alias = e.aliases.iter().find(|a| a.contains(query)).unwrap_or(&e.aliases[0]);
+            Row::Emoji { glyph: crate::data::with_skin_tone(e, ctx.skin_tone), label: alias.clone() }
+        }
+        Hit::Custom(i) => {
+            let c = &ctx.custom[i];
+            let label = c.name.clone();
+            match c.content() {
+                Some(Content::Emoji(e)) => Row::Emoji { glyph: e.to_owned(), label },
+                Some(Content::Text(t)) => Row::Text { label, preview: t.lines().next().unwrap_or("").trim().to_owned() },
+                Some(Content::Image(f)) => {
+                    Row::Image { label, path: settings::images_dir().unwrap_or_default().join(f) }
+                }
+                None => Row::Text { label, preview: String::new() },
+            }
+        }
+    }
 }
 
 fn ui_hwnd() -> HWND {
     HWND(UI_HWND.load(Ordering::Relaxed) as *mut _)
 }
 
-fn publish(e: &Engine) {
+fn publish(e: &Engine, ctx: &Ctx) {
+    let rows = if e.visible() { e.matches.iter().map(|&h| row_for(h, ctx, e.query())).collect() } else { Vec::new() };
     let snap = Snapshot {
         visible: e.visible(),
-        rows: if e.visible() { e.matches.clone() } else { Vec::new() },
+        rows,
         sel: e.sel,
         token: e.token,
         query: e.query().to_owned(),
@@ -75,27 +140,37 @@ fn publish(e: &Engine) {
 
 fn with_engine<R>(f: impl FnOnce(&mut Engine, &Ctx) -> R) -> R {
     let s = settings::get().lock().unwrap();
-    let ctx = Ctx {
-        db: crate::db(),
-        usage: &s.usage,
-        skin_tone: s.skin_tone,
-        min_query: s.min_chars.clamp(1, 3) as usize,
-    };
-    ENGINE.with_borrow_mut(|e| {
-        let r = f(e, &ctx);
-        publish(e);
-        r
+    refresh_custom(&s);
+    CUSTOM.with_borrow(|(_, custom)| {
+        let ctx = Ctx {
+            db: crate::db(),
+            usage: &s.usage,
+            skin_tone: s.skin_tone,
+            min_query: s.min_chars.clamp(1, 3) as usize,
+            custom,
+            // In a skipped app or site only the user's own shortcuts are offered.
+            builtin: !crate::context::BLOCKED.load(Ordering::Relaxed),
+        };
+        ENGINE.with_borrow_mut(|e| {
+            let r = f(e, &ctx);
+            publish(e, &ctx);
+            r
+        })
     })
 }
 
 pub fn reset() {
     let visible = ENGINE.with_borrow(|e| e.visible());
-    ENGINE.with_borrow_mut(|e| {
-        e.reset();
-        if visible {
-            publish(e);
-        }
-    });
+    ENGINE.with_borrow_mut(|e| e.reset());
+    if visible {
+        with_engine(|_, _| ());
+    }
+}
+
+/// Whether to keep watching keys in a skipped app or site: only for the user's own shortcuts.
+fn custom_in_skipped() -> bool {
+    let s = settings::get().lock().unwrap();
+    s.custom_in_skipped && !s.custom.is_empty()
 }
 
 fn is_down(vk: VIRTUAL_KEY) -> bool {
@@ -184,7 +259,11 @@ fn on_key(kb: &KBDLLHOOKSTRUCT, down: bool) -> bool {
 }
 
 unsafe extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 && ENABLED.load(Ordering::Relaxed) && crate::context::BLOCKED.load(Ordering::Relaxed) {
+    if code == HC_ACTION as i32
+        && ENABLED.load(Ordering::Relaxed)
+        && crate::context::BLOCKED.load(Ordering::Relaxed)
+        && !custom_in_skipped()
+    {
         reset();
     } else if code == HC_ACTION as i32 && ENABLED.load(Ordering::Relaxed) {
         let kb = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
@@ -219,7 +298,7 @@ unsafe extern "system" fn foreground_proc(_: HWINEVENTHOOK, _: u32, _: HWND, _: 
     reset();
 }
 
-fn key_input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+pub fn key_input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -228,18 +307,32 @@ fn key_input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
-fn send(c: &Commit) {
-    let mut inputs = Vec::with_capacity(c.backspaces * 2 + c.text.len() * 2);
-    for _ in 0..c.backspaces {
+pub fn backspaces(n: usize) -> Vec<INPUT> {
+    let mut inputs = Vec::with_capacity(n * 2);
+    for _ in 0..n {
         inputs.push(key_input(VK_BACK, 0, KEYBD_EVENT_FLAGS(0)));
         inputs.push(key_input(VK_BACK, 0, KEYEVENTF_KEYUP));
     }
-    for unit in c.text.encode_utf16() {
-        inputs.push(key_input(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE));
-        inputs.push(key_input(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
-    }
-    unsafe {
-        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    inputs
+}
+
+fn send(c: &Commit) {
+    match &c.insert {
+        Insert::Type(text) => {
+            let mut inputs = backspaces(c.backspaces);
+            for unit in text.encode_utf16() {
+                inputs.push(key_input(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE));
+                inputs.push(key_input(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+            }
+            unsafe {
+                SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+            }
+        }
+        Insert::Paste(text) => crate::clipboard::paste(c.backspaces, crate::clipboard::Payload::Text(text.clone())),
+        Insert::Image(file) => {
+            let path = settings::images_dir().unwrap_or_default().join(file);
+            crate::clipboard::paste(c.backspaces, crate::clipboard::Payload::Image(path));
+        }
     }
     USED.lock().unwrap().push(c.name.clone());
     unsafe {

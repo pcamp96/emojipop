@@ -54,21 +54,25 @@ pub fn is_shortcode_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '+' || c == '-'
 }
 
+/// How well one shortcode name matches the query: exact, prefix, word after `_`/`-`, contains.
+fn alias_score(a: &str, q: &str) -> i32 {
+    if a == q {
+        1000
+    } else if a.starts_with(q) {
+        800 - (a.len() as i32 - q.len() as i32).min(100)
+    } else if a.split(['_', '-']).skip(1).any(|part| part.starts_with(q)) {
+        600 - (a.len() as i32).min(100)
+    } else if q.len() >= 3 && a.contains(q) {
+        200
+    } else {
+        0
+    }
+}
+
 fn score(e: &Emoji, q: &str) -> i32 {
     let mut best = 0;
     for a in &e.aliases {
-        let s = if a == q {
-            1000
-        } else if a.starts_with(q) {
-            800 - (a.len() as i32 - q.len() as i32).min(100)
-        } else if a.split('_').skip(1).any(|part| part.starts_with(q)) {
-            600 - (a.len() as i32).min(100)
-        } else if q.len() >= 3 && a.contains(q) {
-            200
-        } else {
-            0
-        };
-        best = best.max(s);
+        best = best.max(alias_score(a, q));
     }
     if best < 500 {
         for t in &e.tags {
@@ -103,6 +107,62 @@ pub fn search(db: &[Emoji], query: &str, usage: &HashMap<String, u32>, limit: us
         .collect();
     hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     hits.into_iter().take(limit).map(|(_, i)| i).collect()
+}
+
+/// The user's own shortcuts matching `query`, best first; ties keep the user's order.
+pub fn search_custom(
+    custom: &[crate::settings::Custom],
+    query: &str,
+    usage: &HashMap<String, u32>,
+    limit: usize,
+) -> Vec<usize> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut hits: Vec<(i32, usize)> = custom
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| {
+            let s = alias_score(&c.name, query);
+            (s > 0).then(|| {
+                let used = usage.get(&c.usage_key()).copied().unwrap_or(0).min(40) as i32;
+                (s + used * 8, i)
+            })
+        })
+        .collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    hits.into_iter().take(limit).map(|(_, i)| i).collect()
+}
+
+/// What the Emoji field of the Add/Edit dialog holds: an emoji, or a shortcode (`joy`, `:joy:`)
+/// that is resolved to its emoji.
+#[derive(Debug, PartialEq)]
+pub enum Resolved {
+    Emoji(String),
+    UnknownName(String),
+    Invalid,
+    Empty,
+}
+
+pub fn resolve_emoji(db: &[Emoji], input: &str) -> Resolved {
+    let t = input.trim();
+    if t.is_empty() {
+        return Resolved::Empty;
+    }
+    if t.chars().all(|c| is_shortcode_char(c) || c == ':') {
+        let Some(n) = crate::settings::normalize_name(t) else { return Resolved::Invalid };
+        return match exact(db, &n) {
+            Some(i) => Resolved::Emoji(db[i].ch.clone()),
+            None => Resolved::UnknownName(n),
+        };
+    }
+    // Anything else must look like emoji only: no letters or spaces, at least one symbol from
+    // the emoji ranges (keycaps like 1️⃣ carry an ASCII digit, so digits and # * are allowed).
+    let no_text = t.chars().all(|c| {
+        !c.is_whitespace() && !c.is_alphabetic() && (!c.is_ascii() || c.is_ascii_digit() || c == '#' || c == '*')
+    });
+    let has_symbol = t.chars().any(|c| c as u32 >= 0x2000 || matches!(c as u32, 0xA9 | 0xAE));
+    if no_text && has_symbol { Resolved::Emoji(t.to_owned()) } else { Resolved::Invalid }
 }
 
 /// The emoji whose shortcode is exactly `query`, for `:fire:`-style completion.
@@ -162,6 +222,33 @@ mod tests {
         let db = load();
         assert_eq!(db[exact(&db, "fire").unwrap()].ch, "🔥");
         assert!(exact(&db, "fir").is_none());
+    }
+
+    #[test]
+    fn emoji_field_resolution() {
+        let db = load();
+        let joy = Resolved::Emoji("😂".into());
+        assert_eq!(resolve_emoji(&db, "joy"), joy);
+        assert_eq!(resolve_emoji(&db, " :joy: "), joy);
+        assert_eq!(resolve_emoji(&db, "😂"), joy);
+        assert_eq!(resolve_emoji(&db, "👍🏽"), Resolved::Emoji("👍🏽".into()));
+        assert_eq!(resolve_emoji(&db, "1\u{FE0F}\u{20E3}"), Resolved::Emoji("1\u{FE0F}\u{20E3}".into()));
+        assert_eq!(resolve_emoji(&db, "nosuchname"), Resolved::UnknownName("nosuchname".into()));
+        assert_eq!(resolve_emoji(&db, "hi 😂"), Resolved::Invalid);
+        assert_eq!(resolve_emoji(&db, "日本"), Resolved::Invalid);
+        assert_eq!(resolve_emoji(&db, "  "), Resolved::Empty);
+    }
+
+    #[test]
+    fn custom_search() {
+        use crate::settings::Custom;
+        let c = |n: &str| Custom { name: n.into(), emoji: Some("😀".into()), ..Default::default() };
+        let custom = vec![c("lol"), c("lolcat"), c("big-lol"), c("shrug")];
+        let mut usage = HashMap::new();
+        assert_eq!(search_custom(&custom, "lol", &usage, 7), vec![0, 1, 2]);
+        assert!(search_custom(&custom, "zz", &usage, 7).is_empty());
+        usage.insert("custom:lolcat".to_owned(), 40);
+        assert_eq!(search_custom(&custom, "lol", &usage, 7)[0], 1);
     }
 
     #[test]
