@@ -17,12 +17,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.setAccessibilityLabel("EmojiPop")
 
         let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        let browse = NSMenuItem(title: "Browse emoji…", action: #selector(showBrowser), keyEquivalent: "")
         let quit = NSMenuItem(title: "Quit EmojiPop", action: #selector(quit), keyEquivalent: "q")
-        for i in [updateItem, permissionItem, settings, enabledItem, quit] { i.target = self }
+        for i in [updateItem, permissionItem, settings, browse, enabledItem, quit] { i.target = self }
         menu.addItem(updateItem)
         menu.addItem(updateSeparator)
         menu.addItem(permissionItem)
         menu.addItem(settings)
+        menu.addItem(browse)
         menu.addItem(enabledItem)
         menu.addItem(.separator())
         menu.addItem(quit)
@@ -60,6 +62,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc func showSettings() { SettingsWindow.show() }
+    @objc func showBrowser() { EmojiBrowser.show() }
     @objc func showPermissions() { Onboarding.show() }
     @objc func quit() { NSApp.terminate(nil) }
 

@@ -29,13 +29,31 @@ public struct Settings: Codable, Equatable {
     public var lastUpdateCheck: Int64 = 0
     /// The newest version the user was already notified about.
     public var notifiedVersion = ""
+    /// First aliases of emoji hidden from suggestions, sorted, no duplicates (design/emoji-browser.md).
+    /// Unknown names are kept but ignored.
+    public var hidden: [String] = []
+    /// The character that starts (and closes) a name. One of `triggers`; anything else loads as `:`.
+    public var trigger = ":"
+
+    /// Offered under "Start suggestions with". Characters that can be part of a name aren't.
+    public static let triggers = [":", ";", "\\", "`"]
+
+    public var triggerChar: Character { Settings.triggers.contains(trigger) ? Character(trigger) : ":" }
 
     public init() {}
+
+    /// Hides or shows an emoji by its first alias, keeping `hidden` sorted and unique.
+    public mutating func setHidden(_ name: String, _ on: Bool) {
+        var set = Set(hidden)
+        if on { set.insert(name) } else { set.remove(name) }
+        hidden = set.sorted()
+    }
 
     enum CodingKeys: String, CodingKey {
         case enabled, skinTone = "skin_tone", minChars = "min_chars", excluded, welcomed, usage, custom
         case customInSkipped = "custom_in_skipped"
         case updateCheck = "update_check", lastUpdateCheck = "last_update_check", notifiedVersion = "notified_version"
+        case hidden, trigger
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -51,6 +69,8 @@ public struct Settings: Codable, Equatable {
         try c.encode(updateCheck, forKey: .updateCheck) // null while not asked, as on Windows
         try c.encode(lastUpdateCheck, forKey: .lastUpdateCheck)
         try c.encode(notifiedVersion, forKey: .notifiedVersion)
+        try c.encode(hidden, forKey: .hidden)
+        try c.encode(trigger, forKey: .trigger)
     }
 
     // Missing or malformed fields fall back to defaults, like serde(default).
@@ -67,6 +87,9 @@ public struct Settings: Codable, Equatable {
         updateCheck = (try? c.decodeIfPresent(Bool.self, forKey: .updateCheck)) ?? nil
         lastUpdateCheck = (try? c.decode(Int64.self, forKey: .lastUpdateCheck)) ?? d.lastUpdateCheck
         notifiedVersion = (try? c.decode(String.self, forKey: .notifiedVersion)) ?? d.notifiedVersion
+        hidden = Array(Set((try? c.decode([String].self, forKey: .hidden)) ?? [])).sorted()
+        let t = (try? c.decode(String.self, forKey: .trigger)) ?? d.trigger
+        trigger = Settings.triggers.contains(t) ? t : ":"
         // Invalid entries are skipped one by one; the first of two with the same name wins.
         var entries: [CustomEntry] = []
         if var list = try? c.nestedUnkeyedContainer(forKey: .custom) {

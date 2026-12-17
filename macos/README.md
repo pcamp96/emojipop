@@ -7,7 +7,8 @@ same shortcodes, search ranking, settings and skipped apps and sites.
 - `:fir` shows 🔥 and friends. **Return** or **Tab** inserts the highlighted one, **↑/↓** move, **Esc** closes,
   a click picks a row without taking focus from the app you're typing in.
 - Typing a full shortcode with the closing colon (`:tada:`) inserts 🎉 straight away.
-- A colon right after a letter or digit never triggers, so `12:30` and `http://` are left alone.
+- A colon right after a letter or digit never triggers, so `12:30` and `http://` are left alone. You can start
+  names with `;`, `\` or `` ` `` instead of `:` (Settings › General › **Start suggestions with**).
 - Emoji you use often move up the list.
 - **Your shortcuts**: give any emoji your own name (`:lol` → 😂, while `:joy:` keeps working), save text
   snippets (`:shrug` → `¯\_(ツ)_/¯`, or a multi-line sign-off), and add your own images and GIFs
@@ -15,6 +16,10 @@ same shortcodes, search ranking, settings and skipped apps and sites.
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord, slack.com, discord.com,
   x.com and twitter.com are skipped by default; add any app or website in Settings.
 - Lives in the menu bar: **Settings…**, **Enabled** and **Quit EmojiPop**.
+- **Browse emoji** (menu bar menu): every emoji with its names, searchable, so you can find one by looking, copy
+  it, give it your own name, or hide it from suggestions.
+- **Text expansion**: mark one of your shortcuts **Expand as soon as I type the name** and typing `kkem` (any name
+  you pick) inserts your text, no colon needed.
 - Optional update check: if you say yes when asked, EmojiPop looks for a new version once a day and tells you.
 
 Requires an Apple Silicon Mac (M1 or later) with macOS 13 Ventura or later.
@@ -41,8 +46,10 @@ Opening EmojiPop again while it's running opens Settings. To quit, use **Quit Em
 
 The Settings window has the same options as on Windows, in three tabs:
 
-- **General**: **Enabled**, **Start at login**, **Check for updates once a day** (a standard macOS login item; you can also see it in System Settings ›
-  General › Login Items), **Skin tone**, and **Show suggestions after** 1, 2 or 3 letters.
+- **General**: **Enabled**, **Start at login** (a standard macOS login item; you can also see it in System
+  Settings › General › Login Items), **Skin tone** (six 👋 swatches: click one, or Tab to the row and use the
+  arrow keys), **Start suggestions with** (`:` Colon, `;` Semicolon, `\` Backslash or `` ` `` Backtick),
+  **Check for updates once a day**, and **Show suggestions after** 1, 2 or 3 letters.
 - **Skipped apps and sites** ("Turned off in these apps and websites"): add an open app with **Add Open App**, or type an app name
   (`Slack`), a bundle ID (`com.tinyspeck.slackmacgap`) or a website (`example.com`, which also covers its
   subdomains). Remove entries with the minus button; **Restore Defaults** brings back the original list.
@@ -63,6 +70,12 @@ In Settings › **Your shortcuts**, click **Add…** (or select one and click **
   - **Image**: **Choose Image…** picks a PNG, JPEG or GIF up to 10 MB. EmojiPop copies it into
     `~/Library/Application Support/EmojiPop/images/` (so moving the original later is fine) and pastes it when
     you pick it. GIFs animate in the list and in apps that keep them animated.
+- **Expand as soon as I type the name (no colon)**: typing the name as a whole word inserts it the moment you
+  type its last letter, like TextExpander. "Whole word" means it starts after a space, a line break, punctuation
+  or the start of typing (so `skkem` and `x-kkem` don't expand). Pick a name you'd never type by accident. It
+  doesn't expand inside a `:` name (`:kkem` shows the list as usual), and it follows **Use my shortcuts in
+  skipped apps**. Expanding shortcuts show an "Expands" tag in the list. If macOS has its own Text Replacement for
+  the same name (System Settings › Keyboard › Text Replacements), both will try to act on it; use one or the other.
 - **Remove** deletes the shortcut (and its copied image, unless another shortcut uses it). If an image file goes
   missing, the shortcut shows "file missing" in Settings and stays out of the popup.
 - **Use my shortcuts in skipped apps** (on by default): in skipped apps and sites, EmojiPop still offers your
@@ -79,13 +92,33 @@ a browser get the original file, so GIFs stay animated. Plain-text fields (a tex
 
 Settings live in `~/Library/Application Support/EmojiPop/settings.json`, with the same field names as the
 Windows `settings.json` (`enabled`, `skin_tone`, `min_chars`, `excluded`, `welcomed`, `usage`, `custom`,
-`custom_in_skipped`; see [design/custom-shortcuts.md](../design/custom-shortcuts.md)). On the Mac,
+`custom_in_skipped`, `hidden`, `trigger`, and per shortcut `expand`; see [design/](../design/)). On the Mac,
 app entries are bundle IDs or app names instead of `.exe` names. A Windows entry like `slack.exe` still works
 as the app name `slack`.
 
 Set `EMOJIPOP_LOG=1` in the environment (for example, `EMOJIPOP_LOG=1 /Applications/EmojiPop.app/Contents/MacOS/EmojiPop`)
 to log why an app or site was skipped to `$TMPDIR/emojipop.log`. The same lines always go to the unified log:
 `log stream --predicate 'subsystem == "me.campanale.EmojiPop"'`.
+
+## Browse emoji
+
+**Browse emoji…** in the menu bar menu (or in Settings › Your shortcuts) opens a window with every emoji EmojiPop
+knows, in color, grouped by category, with your skin tone applied.
+
+- **Search** (focused when it opens) filters as you type: shortcodes are ranked like the popup (`fir` puts 🔥
+  first), and words of the description and gemoji's tags match too (`tears` finds 😂). Colons are ignored; every
+  word must match. The menu next to it shows one category, or **Hidden**.
+- Click an emoji or use the arrow keys (↓ from the search box moves into the grid). The panel on the right shows it
+  large with its description, every shortcode and its tags, and:
+  - **Copy emoji** (also Return, ⌘C or a double-click) puts it on the clipboard.
+  - **Hide from suggestions** / **Show in suggestions** (also Delete). Hidden emoji never appear in the popup, and
+    typing their full `:name:` types through. They stay in the window, faded with a small eye-slash mark. Your own
+    shortcuts to a hidden emoji keep working, and usage counts are kept.
+  - **Add a name…** opens Settings › Your shortcuts › Add with the emoji filled in.
+- The footer counts hidden emoji; **Show all again** brings them all back (after asking).
+- Esc clears the search, then closes the window.
+
+Hidden emoji are stored in `settings.json` as `hidden`, a sorted list of each emoji's first shortcode (`["joy"]`).
 
 ## Update check (opt-in)
 
@@ -128,6 +161,7 @@ or `false`), `last_update_check` (Unix seconds) and `notified_version`, the same
 | Pasting snippets and images, with the clipboard saved and restored | [Sources/EmojiPop/Paster.swift](Sources/EmojiPop/Paster.swift) |
 | Settings › Your shortcuts and the add/edit sheet | [Sources/EmojiPop/ShortcutsSettings.swift](Sources/EmojiPop/ShortcutsSettings.swift) |
 | Update check: version and feed parsing, URLs (unit tested); the request, prompt and notification | [UpdateCheck.swift](Sources/EmojiPopCore/UpdateCheck.swift), [Updater.swift](Sources/EmojiPop/Updater.swift) |
+| Browse emoji window (an `NSCollectionView` grid) | [Sources/EmojiPop/EmojiBrowser.swift](Sources/EmojiPop/EmojiBrowser.swift) |
 | Menu bar menu, Settings window, welcome window | [StatusMenu.swift](Sources/EmojiPop/StatusMenu.swift), [SettingsWindow.swift](Sources/EmojiPop/SettingsWindow.swift), [Onboarding.swift](Sources/EmojiPop/Onboarding.swift) |
 
 The core logic is a line-for-line port of the Windows `src/engine.rs`, `src/data.rs` and `src/settings.rs`,
@@ -167,7 +201,7 @@ Needs Swift 5.9 or later (Xcode 15+) on an Apple Silicon Mac; built and tested w
 
 ```sh
 cd macos
-swift test                         # unit tests (engine, search, settings, your shortcuts, update check, popup placement)
+swift test                         # unit tests (engine, search, settings, shortcuts, expansion, browser search, trigger, update check, popup placement)
 scripts/build-app.sh               # build/EmojiPop.app, arm64, signed with your Developer ID identity
 UNSIGNED=1 scripts/build-app.sh    # the same with an ad-hoc signature
 cd .. && scripts/release-mac.sh    # tests, app, notarization, macos/dist/EmojiPop.dmg, verification

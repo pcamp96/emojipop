@@ -191,9 +191,9 @@ final class PopupRowsView: NSView {
                 break // an image view
             }
 
-            // `:alias:` with the typed part emphasized.
+            // `:alias:` (with the trigger character) and the typed part emphasized.
             let q = snap.query
-            let label = ":\(row.alias):"
+            let label = "\(snap.trigger)\(row.alias)\(snap.trigger)"
             let text = NSMutableAttributedString(string: label, attributes: [
                 .font: labelFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para,
             ])

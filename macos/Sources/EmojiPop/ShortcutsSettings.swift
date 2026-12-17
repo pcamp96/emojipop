@@ -10,6 +10,8 @@ struct ShortcutEditorTarget: Identifiable {
     let id = UUID()
     /// Nil when adding.
     let original: CustomEntry?
+    /// From the emoji browser's "Add a name…": the emoji to fill in.
+    var prefillEmoji: String? = nil
 }
 
 extension SettingsModel {
@@ -22,10 +24,12 @@ extension SettingsModel {
     /// Adds or replaces an entry. `newImage` is a picked file to copy into the images folder.
     /// Returns an error message, or nil when saved.
     @discardableResult
-    func saveCustom(name rawName: String, kind: CustomEntry.Kind?, newImage: URL?, replacing original: CustomEntry?) -> String? {
+    func saveCustom(name rawName: String, kind: CustomEntry.Kind?, newImage: URL?, replacing original: CustomEntry?,
+                    expand: Bool = false) -> String? {
         let others = customNames.filter { $0 != original?.name }
-        if let problem = CustomShortcuts.nameProblem(rawName, existing: others) { return problem }
-        guard let name = CustomShortcuts.normalizeName(rawName) else { return "Enter a shortcode." }
+        let t = settings.triggerChar
+        if let problem = CustomShortcuts.nameProblem(rawName, existing: others, trigger: t) { return problem }
+        guard let name = CustomShortcuts.normalizeName(rawName, trigger: t) else { return "Enter a shortcode." }
         var finalKind = kind
         if let newImage {
             do {
@@ -37,7 +41,7 @@ extension SettingsModel {
             }
         }
         guard let finalKind else { return "Choose what it inserts." }
-        let entry = CustomEntry(name: name, kind: finalKind)
+        let entry = CustomEntry(name: name, kind: finalKind, expand: expand)
         var list = settings.custom
         if let original, let i = list.firstIndex(where: { $0.name == original.name }) {
             list[i] = entry
@@ -111,6 +115,7 @@ struct ShortcutPreview: View {
 struct ShortcutRow: View {
     let entry: CustomEntry
     let missing: Bool
+    var trigger: Character = ":"
 
     private var detail: String {
         switch entry.kind {
@@ -123,7 +128,15 @@ struct ShortcutRow: View {
     var body: some View {
         HStack(spacing: 10) {
             ShortcutPreview(entry: entry, missing: missing)
-            Text(":\(entry.name):").fontWeight(.medium)
+            Text("\(trigger)\(entry.name)\(trigger)").fontWeight(.medium)
+            if entry.expand {
+                Text("Expands")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityLabel("expands as you type")
+            }
             Text(detail)
                 .foregroundStyle(missing ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
                 .lineLimit(1)
@@ -141,12 +154,13 @@ struct ShortcutsTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Your own names for emoji, text snippets and images. They come first in the list; type :name like any shortcode.")
+            Text("Your own names for emoji, text snippets and images. They come first in the list; type \(model.settings.trigger)name like any shortcode.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             List(selection: $selection) {
                 ForEach(model.settings.custom, id: \.name) { e in
-                    ShortcutRow(entry: e, missing: { if case .image(let f) = e.kind { return !model.imageExists(f) }; return false }())
+                    ShortcutRow(entry: e, missing: { if case .image(let f) = e.kind { return !model.imageExists(f) }; return false }(),
+                                trigger: model.settings.triggerChar)
                         .tag(e.name)
                 }
             }
@@ -172,6 +186,7 @@ struct ShortcutsTab: View {
                 Button("Edit…") { if let s = selection { edit(s) } }.disabled(selection == nil)
                 Button("Remove") { if let s = selection { remove(s) } }.disabled(selection == nil)
                 Spacer()
+                Button("Browse emoji…") { EmojiBrowser.show() }
             }
             Divider().padding(.vertical, 4)
             Toggle("Use my shortcuts in skipped apps", isOn: Binding(
@@ -182,7 +197,7 @@ struct ShortcutsTab: View {
         }
         .padding(20)
         .sheet(item: $model.editing) { target in
-            ShortcutEditor(model: model, original: target.original)
+            ShortcutEditor(model: model, original: target.original, prefillEmoji: target.prefillEmoji)
                 .id(target.id)
         }
     }
@@ -214,12 +229,14 @@ struct ShortcutEditor: View {
     @State private var text: String
     @State private var pickedImage: URL?
     @State private var keptImage: String?
+    @State private var expand: Bool
     @State private var error: String?
 
-    init(model: SettingsModel, original: CustomEntry?) {
+    init(model: SettingsModel, original: CustomEntry?, prefillEmoji: String? = nil) {
         self.model = model
         self.original = original
         _name = State(initialValue: original?.name ?? "")
+        _expand = State(initialValue: original?.expand ?? false)
         switch original?.kind {
         case .emoji(let e)?:
             _choice = State(initialValue: .emoji); _emojiInput = State(initialValue: e); _text = State(initialValue: ""); _keptImage = State(initialValue: nil)
@@ -228,16 +245,18 @@ struct ShortcutEditor: View {
         case .image(let f)?:
             _choice = State(initialValue: .image); _emojiInput = State(initialValue: ""); _text = State(initialValue: ""); _keptImage = State(initialValue: f)
         case nil:
-            _choice = State(initialValue: .emoji); _emojiInput = State(initialValue: ""); _text = State(initialValue: ""); _keptImage = State(initialValue: nil)
+            _choice = State(initialValue: .emoji); _emojiInput = State(initialValue: prefillEmoji ?? ""); _text = State(initialValue: ""); _keptImage = State(initialValue: nil)
         }
     }
 
+    private var trigger: Character { model.settings.triggerChar }
+
     private var nameProblem: String? {
-        CustomShortcuts.nameProblem(name, existing: model.customNames.filter { $0 != original?.name })
+        CustomShortcuts.nameProblem(name, existing: model.customNames.filter { $0 != original?.name }, trigger: trigger)
     }
 
     private var resolved: CustomShortcuts.EmojiResolution {
-        CustomShortcuts.resolveEmoji(emojiInput, db: EmojiDB.all)
+        CustomShortcuts.resolveEmoji(emojiInput, db: EmojiDB.all, trigger: trigger)
     }
 
     private var imageURL: URL? {
@@ -273,8 +292,9 @@ struct ShortcutEditor: View {
                 TextField("Shortcode", text: $name, prompt: Text("lol"))
                 if !name.isEmpty, let p = nameProblem {
                     Text(p).font(.caption).foregroundStyle(.red)
-                } else if let n = CustomShortcuts.normalizeName(name) {
-                    Text("Type :\(n) to use it.").font(.caption).foregroundStyle(.secondary)
+                } else if let n = CustomShortcuts.normalizeName(name, trigger: trigger) {
+                    Text(expand ? "Type \(trigger)\(n), or just \(n) as a word." : "Type \(trigger)\(n) to use it.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Picker("Inserts", selection: $choice) {
                     ForEach(KindChoice.allCases) { Text($0.rawValue).tag($0) }
@@ -292,7 +312,7 @@ struct ShortcutEditor: View {
                     Group {
                         switch resolved {
                         case .emoji, .empty: Text("Type or paste an emoji, or an existing shortcode like joy.").foregroundStyle(.secondary)
-                        case .unknownName(let n): Text("No emoji is called :\(n):.").foregroundStyle(.red)
+                        case .unknownName(let n): Text("No emoji is called \(trigger)\(n)\(trigger).").foregroundStyle(.red)
                         case .invalid: Text("Enter one emoji, or a shortcode like joy.").foregroundStyle(.red)
                         }
                     }
@@ -326,6 +346,13 @@ struct ShortcutEditor: View {
                         }
                     }
                 }
+                Toggle(isOn: $expand) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Expand as soon as I type the name (no \(trigger == ":" ? "colon" : String(trigger)))")
+                        Text("Pick a name you'd never type by accident, like kkem.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.checkbox)
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
@@ -339,7 +366,7 @@ struct ShortcutEditor: View {
             }
         }
         .padding(20)
-        .frame(width: 460, height: 500)
+        .frame(width: 460, height: choice == .text ? 560 : choice == .image ? 520 : 440)
     }
 
     private func chooseImage() {
@@ -359,7 +386,7 @@ struct ShortcutEditor: View {
     }
 
     private func save() {
-        if let e = model.saveCustom(name: name, kind: kind, newImage: choice == .image ? pickedImage : nil, replacing: original) {
+        if let e = model.saveCustom(name: name, kind: kind, newImage: choice == .image ? pickedImage : nil, replacing: original, expand: expand) {
             error = e
         } else {
             dismiss()

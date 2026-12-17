@@ -13,16 +13,19 @@ public struct CustomEntry: Equatable, Codable {
 
     public var name: String
     public var kind: Kind
+    /// Text expansion: typing the name as a whole word inserts it, no trigger needed.
+    public var expand: Bool
 
-    public init(name: String, kind: Kind) {
+    public init(name: String, kind: Kind, expand: Bool = false) {
         self.name = name
         self.kind = kind
+        self.expand = expand
     }
 
     /// Key for this entry's count in `usage`.
     public var usageKey: String { "custom:\(name)" }
 
-    enum CodingKeys: String, CodingKey { case name, emoji, text, image }
+    enum CodingKeys: String, CodingKey { case name, emoji, text, image, expand }
 
     /// Decodes one entry; throws if it has no valid name or not exactly one of emoji/text/image.
     public init(from decoder: Decoder) throws {
@@ -44,6 +47,7 @@ public struct CustomEntry: Equatable, Codable {
         }
         self.name = name
         self.kind = kinds[0]
+        self.expand = (try? c.decode(Bool.self, forKey: .expand)) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -54,6 +58,7 @@ public struct CustomEntry: Equatable, Codable {
         case .text(let t): try c.encode(t, forKey: .text)
         case .image(let f): try c.encode(f, forKey: .image)
         }
+        if expand { try c.encode(true, forKey: .expand) } // left out when false
     }
 }
 
@@ -64,22 +69,24 @@ public enum CustomShortcuts {
     public static let maxImageBytes = 10 * 1024 * 1024
     public static let imageExtensions = ["png", "jpg", "jpeg", "gif"]
 
-    /// `:LoL:` → `lol`. Nil if empty, too long, or has characters a shortcode can't have.
-    public static func normalizeName(_ raw: String) -> String? {
+    /// `:LoL:` → `lol` (also with the trigger character, `;lol;`). Nil if empty, too long, or has
+    /// characters a shortcode can't have.
+    public static func normalizeName(_ raw: String, trigger: Character = ":") -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasPrefix(":") { s.removeFirst() }
-        if s.hasSuffix(":") { s.removeLast() }
+        if let f = s.first, f == ":" || f == trigger { s.removeFirst() }
+        if let l = s.last, l == ":" || l == trigger { s.removeLast() }
         s = s.lowercased()
         guard !s.isEmpty, s.count <= maxNameLength, s.allSatisfy(EmojiData.isShortcodeChar) else { return nil }
         return s
     }
 
     /// Why a typed shortcode can't be saved, or nil if it can. `existing` excludes the entry being edited.
-    public static func nameProblem(_ raw: String, existing: [String]) -> String? {
+    public static func nameProblem(_ raw: String, existing: [String], trigger: Character = ":") -> String? {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty || t == ":" || t == "::" { return "Enter a shortcode." }
-        guard let n = normalizeName(t) else {
-            if t.trimmingCharacters(in: CharacterSet(charactersIn: ":")).count > maxNameLength { return "Use at most \(maxNameLength) characters." }
+        let marks = CharacterSet(charactersIn: ":" + String(trigger))
+        if t.trimmingCharacters(in: marks).isEmpty { return "Enter a shortcode." }
+        guard let n = normalizeName(t, trigger: trigger) else {
+            if t.trimmingCharacters(in: marks).count > maxNameLength { return "Use at most \(maxNameLength) characters." }
             return "Use only letters, digits, _ + and -."
         }
         if existing.contains(where: { $0.caseInsensitiveCompare(n) == .orderedSame }) { return ":\(n): is already one of your shortcuts." }
@@ -94,11 +101,11 @@ public enum CustomShortcuts {
     }
 
     /// The emoji field accepts an emoji or an existing shortcode (`joy`, `:joy:`), resolved to its emoji.
-    public static func resolveEmoji(_ input: String, db: [Emoji]) -> EmojiResolution {
+    public static func resolveEmoji(_ input: String, db: [Emoji], trigger: Character = ":") -> EmojiResolution {
         let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return .empty }
-        if t.allSatisfy({ EmojiData.isShortcodeChar($0) || $0 == ":" }) {
-            guard let n = normalizeName(t) else { return .invalid }
+        if t.allSatisfy({ EmojiData.isShortcodeChar($0) || $0 == ":" || $0 == trigger }) {
+            guard let n = normalizeName(t, trigger: trigger) else { return .invalid }
             if let i = EmojiData.exact(db, n) { return .emoji(db[i].ch) }
             return .unknownName(n)
         }

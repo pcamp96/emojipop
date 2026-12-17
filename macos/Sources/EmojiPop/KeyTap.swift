@@ -29,6 +29,8 @@ struct Snapshot: Equatable {
     var sel = 0
     var token: UInt64 = 0
     var query = ""
+    /// The trigger character, for the `:alias:` labels.
+    var trigger: Character = ":"
 }
 
 final class KeyTap {
@@ -129,7 +131,8 @@ final class KeyTap {
     private func withEngine<R>(_ f: (inout Engine, Ctx) -> R) -> R {
         let s = SettingsStore.shared.value
         let ctx = Ctx(db: EmojiDB.all, usage: s.usage, skinTone: s.clampedSkinTone, minQuery: s.clampedMinChars,
-                      custom: SettingsStore.shared.availableCustom(s.custom), builtins: builtins)
+                      custom: SettingsStore.shared.availableCustom(s.custom), builtins: builtins,
+                      hidden: Set(s.hidden), trigger: s.triggerChar)
         let r = f(&engine, ctx)
         publish(ctx)
         return r
@@ -159,7 +162,8 @@ final class KeyTap {
     private func publish(_ ctx: Ctx? = nil) {
         let e = engine
         let rows = e.visible && ctx != nil ? KeyTap.rows(e.matches, ctx!, query: e.query) : []
-        let snap = Snapshot(visible: e.visible && !rows.isEmpty, rows: rows, sel: e.sel, token: e.token, query: e.query)
+        let snap = Snapshot(visible: e.visible && !rows.isEmpty, rows: rows, sel: e.sel, token: e.token, query: e.query,
+                            trigger: ctx?.trigger ?? ":")
         // Only bother the UI when something it draws changed.
         let changed = last.visible != snap.visible
             || (snap.visible && (last.rows != snap.rows || last.sel != snap.sel || last.token != snap.token || last.query != snap.query))

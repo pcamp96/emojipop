@@ -18,6 +18,48 @@ enum LoginItem {
     }
 }
 
+/// Six 👋 swatches as a radio group: click, or Tab to the row and use the arrow keys.
+struct SkinTonePicker: View {
+    @Binding var selection: Int
+    @FocusState private var focused: Bool
+    static let names = ["Default skin tone (yellow)", "Light skin tone", "Medium-light skin tone", "Medium skin tone",
+                        "Medium-dark skin tone", "Dark skin tone"]
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<6) { i in
+                Button { selection = i } label: {
+                    Text(SettingsView.toneSample(i))
+                        .font(.system(size: 24))
+                        .frame(width: 38, height: 38)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(selection == i ? Color.accentColor.opacity(0.18) : .clear))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(selection == i ? Color.accentColor : .clear, lineWidth: 2))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help(SkinTonePicker.names[i])
+                .accessibilityLabel(SkinTonePicker.names[i])
+                .accessibilityAddTraits(selection == i ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(2)
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.accentColor.opacity(focused ? 0.8 : 0), lineWidth: 3))
+        .focusable()
+        .focused($focused)
+        .onMoveCommand { dir in
+            switch dir {
+            case .left, .up: selection = max(0, selection - 1)
+            case .right, .down: selection = min(5, selection + 1)
+            default: break
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Skin tone")
+        .accessibilityValue(SkinTonePicker.names[selection])
+    }
+}
+
 enum SettingsTab: Hashable {
     case general, skipped, shortcuts
 }
@@ -153,7 +195,7 @@ struct SettingsView: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("EmojiPop").font(.title2.weight(.semibold))
-                        Text("Version \(appVersion). Type : and a few letters in any app.").foregroundStyle(.secondary)
+                        Text("Version \(appVersion). Type \(model.settings.trigger) and a few letters in any app.").foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 2)
@@ -181,12 +223,18 @@ struct SettingsView: View {
                         Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
                     }
                 }
-                Picker("Skin tone", selection: Binding(
-                    get: { model.settings.clampedSkinTone },
-                    set: { v in model.set { $0.skinTone = v } })) {
-                    ForEach(0..<6) { i in
-                        Text("\(SettingsView.toneSample(i))  \(SettingsView.tones[i])").tag(i)
-                    }
+                LabeledContent("Skin tone") {
+                    SkinTonePicker(selection: Binding(
+                        get: { model.settings.clampedSkinTone },
+                        set: { v in model.set { $0.skinTone = v } }))
+                }
+                Picker("Start suggestions with", selection: Binding(
+                    get: { model.settings.trigger },
+                    set: { v in model.set { $0.trigger = v } })) {
+                    Text(": Colon").tag(":")
+                    Text("; Semicolon").tag(";")
+                    Text("\\ Backslash").tag("\\")
+                    Text("` Backtick").tag("`")
                 }
                 Toggle("Check for updates once a day", isOn: Binding(
                     get: { model.settings.updateCheck == true },
@@ -335,6 +383,12 @@ enum SettingsWindow {
     }
 
     static var settingsModel: SettingsModel { model }
+
+    /// Settings › Your shortcuts › Add, with an emoji filled in (from the emoji browser).
+    static func showAddShortcut(prefillEmoji: String) {
+        show(tab: .shortcuts)
+        model.editing = ShortcutEditorTarget(original: nil, prefillEmoji: prefillEmoji)
+    }
 
     static func close() { window?.close() }
 

@@ -72,9 +72,15 @@ public struct Ctx {
     public let custom: [CustomEntry]
     /// False in skipped apps and sites, where only custom entries are offered.
     public let builtins: Bool
+    /// First aliases of emoji the user hid: never suggested, and `:name:` types through.
+    public let hidden: Set<String>
+    /// Opens and closes a name (`:` by default).
+    public let trigger: Character
 
     public init(db: [Emoji], usage: [String: UInt32], skinTone: Int, minQuery: Int,
-                custom: [CustomEntry] = [], builtins: Bool = true) {
+                custom: [CustomEntry] = [], builtins: Bool = true, hidden: Set<String> = [], trigger: Character = ":") {
+        self.hidden = hidden
+        self.trigger = trigger
         self.db = db
         self.usage = usage
         self.skinTone = skinTone
@@ -88,6 +94,9 @@ public struct Engine {
     private var active = false
     public private(set) var query = ""
     private var prevWordChar = false
+    /// The word typed since the last boundary, lowercased, for text expansion. nil while unknown
+    /// (inside a trigger token, or after deleting past its start).
+    private var word: String? = ""
     private var dismissed = false
     public private(set) var matches: [Match] = []
     public private(set) var sel = 0
@@ -112,6 +121,7 @@ public struct Engine {
         matches = []
         sel = 0
         prevWordChar = false
+        word = ""
     }
 
     private mutating func refresh(_ ctx: Ctx) {
@@ -124,7 +134,7 @@ public struct Engine {
         let limit = EngineConst.maxRows
         var out = EmojiData.searchCustom(ctx.custom, query, usage: ctx.usage, limit: limit).map(Match.custom)
         if ctx.builtins && out.count < limit {
-            out += EmojiData.search(ctx.db, query, usage: ctx.usage, limit: limit - out.count).map(Match.builtin)
+            out += EmojiData.search(ctx.db, query, usage: ctx.usage, hidden: ctx.hidden, limit: limit - out.count).map(Match.builtin)
         }
         return out
     }
@@ -146,6 +156,21 @@ public struct Engine {
         }
         reset()
         return c
+    }
+
+    /// Text expansion: the current word is an expanding shortcut's whole name. The last key is
+    /// swallowed and the letters typed before it are deleted.
+    private mutating func expand(_ ctx: Ctx) -> Commit? {
+        guard let w = word, !w.isEmpty, let idx = ctx.custom.firstIndex(where: { $0.expand && $0.name == w }) else { return nil }
+        let e = ctx.custom[idx]
+        let backspaces = w.unicodeScalars.count - 1
+        word = ""
+        prevWordChar = false
+        switch e.kind {
+        case .emoji(let s): return Commit(backspaces: backspaces, text: s, name: e.usageKey, kind: .emoji)
+        case .text(let s): return Commit(backspaces: backspaces, text: s, name: e.usageKey, kind: .text)
+        case .image(let f): return Commit(backspaces: backspaces, text: f, name: e.usageKey, kind: .image)
+        }
     }
 
     /// Commit the row at `row`, as when it's clicked.
@@ -183,18 +208,21 @@ public struct Engine {
             }
         }
         switch key {
-        case .char(":"):
+        case .char(let t) where t == ctx.trigger:
+            word = nil
             if active && !query.isEmpty {
                 if let idx = ctx.custom.firstIndex(where: { $0.name == query }) {
                     return (.swallow, commit(.custom(idx), ctx))
                 }
-                if ctx.builtins, let idx = EmojiData.exact(ctx.db, query) {
+                if ctx.builtins, let idx = EmojiData.exactVisible(ctx.db, query, hidden: ctx.hidden) {
                     return (.swallow, commit(.builtin(idx), ctx))
                 }
                 // "12:30:45" or a word that isn't a shortcode: don't start a new token.
                 reset()
                 prevWordChar = true
-            } else if !prevWordChar {
+            } else if prevWordChar {
+                word = "" // "word:" — the trigger is a boundary
+            } else {
                 active = true
                 query = ""
                 dismissed = false
@@ -209,18 +237,28 @@ public struct Engine {
                 refresh(ctx)
             }
         case .char(let c):
+            let wasActive = active
+            let w = word
             reset()
             prevWordChar = c.isLetter || c.isNumber
+            if EmojiData.isShortcodeChar(c) && !wasActive {
+                word = w.map { $0 + c.lowercased() }
+                if let expanded = expand(ctx) { return (.swallow, expanded) }
+            } else {
+                word = "" // a boundary
+            }
         case .backspace:
             if active {
                 if query.isEmpty {
                     reset()
+                    word = nil // what's before the deleted trigger is unknown
                 } else {
                     query.removeLast()
                     refresh(ctx)
                 }
             } else {
                 prevWordChar = false
+                if let w = word, !w.isEmpty { word = String(w.dropLast()) } else { word = nil }
             }
         default:
             reset()

@@ -5,6 +5,9 @@ import Foundation
 
 public struct Emoji {
     public let ch: String
+    /// gemoji's description ("face with tears of joy") and category ("Smileys & Emotion").
+    public let description: String
+    public let category: String
     public let aliases: [String]
     public let tags: [String]
     public let words: [String]
@@ -16,6 +19,7 @@ public struct Emoji {
 private struct RawEmoji: Decodable {
     let emoji: String
     let description: String
+    let category: String?
     let aliases: [String]
     let tags: [String]?
     let skin_tones: Bool?
@@ -28,6 +32,8 @@ public enum EmojiData {
         return raw.filter { !$0.aliases.isEmpty }.map { r in
             Emoji(
                 ch: r.emoji,
+                description: r.description,
+                category: r.category ?? "",
                 aliases: r.aliases,
                 tags: r.tags ?? [],
                 words: r.description.lowercased()
@@ -76,11 +82,12 @@ public enum EmojiData {
     }
 
     /// Best matches for `query`, most relevant first. `usage` boosts emoji the user picks often.
-    public static func search(_ db: [Emoji], _ query: String, usage: [String: UInt32], limit: Int) -> [Int] {
+    /// Hidden emoji (by first alias) are left out.
+    public static func search(_ db: [Emoji], _ query: String, usage: [String: UInt32], hidden: Set<String> = [], limit: Int) -> [Int] {
         if query.isEmpty { return [] }
         var hits: [(Int, Int)] = []
         for (i, e) in db.enumerated() {
-            let s = score(e, query)
+            let s = hidden.contains(e.name) ? 0 : score(e, query)
             if s > 0 {
                 let used = Int(min(usage[e.name] ?? 0, 40))
                 hits.append((s + used * 8, i))
@@ -108,6 +115,39 @@ public enum EmojiData {
     /// The emoji whose shortcode is exactly `query`, for `:fire:`-style completion.
     public static func exact(_ db: [Emoji], _ query: String) -> Int? {
         db.firstIndex { $0.aliases.contains(query) }
+    }
+
+    /// `exact`, leaving out hidden emoji: what `:name:` with the closing colon inserts.
+    public static func exactVisible(_ db: [Emoji], _ query: String, hidden: Set<String>) -> Int? {
+        guard let i = exact(db, query), !hidden.contains(db[i].name) else { return nil }
+        return i
+    }
+
+    /// The emoji browser's search: every word of `query` (colons ignored) must match a shortcode, a tag
+    /// or a word of the description, scored like the popup (no usage boost). Best first; empty → nothing.
+    public static func browse(_ db: [Emoji], _ query: String) -> [Int] {
+        let terms = query.lowercased().split(whereSeparator: { $0.isWhitespace || $0 == ":" }).map(String.init)
+        if terms.isEmpty { return [] }
+        var hits: [(Int, Int)] = []
+        for (i, e) in db.enumerated() {
+            var total = 0
+            var all = true
+            for t in terms {
+                let s = score(e, t)
+                if s == 0 { all = false; break }
+                total += s
+            }
+            if all { hits.append((total, i)) }
+        }
+        hits.sort { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
+        return hits.map { $0.1 }
+    }
+
+    /// gemoji's categories in their order.
+    public static func categories(_ db: [Emoji]) -> [String] {
+        var out: [String] = []
+        for e in db where !out.contains(e.category) { out.append(e.category) }
+        return out
     }
 
     /// Applies a Fitzpatrick skin tone (1-5) to an emoji that supports one.

@@ -13,6 +13,7 @@ enum TestDriver {
     static let command = Notification.Name("me.campanale.EmojiPop.test.command")
     static let reply = Notification.Name("me.campanale.EmojiPop.test.reply")
     private static let typing = DispatchQueue(label: "EmojiPop.test.typing")
+    private static var savedClipboard: [[(NSPasteboard.PasteboardType, Data)]]?
 
     static func start() {
         let center = CFNotificationCenterGetDistributedCenter()
@@ -164,7 +165,8 @@ enum TestDriver {
             if let t = cmd["text"] as? String { kind = .text(t) }
             let img = (cmd["imagePath"] as? String).map { URL(fileURLWithPath: $0) }
             let original = m.settings.custom.first { $0.name == CustomShortcuts.normalizeName(name) }
-            let err = m.saveCustom(name: name, kind: kind, newImage: img, replacing: (cmd["replace"] as? Bool) == true ? original : nil)
+            let err = m.saveCustom(name: name, kind: kind, newImage: img, replacing: (cmd["replace"] as? Bool) == true ? original : nil,
+                                   expand: (cmd["expand"] as? Bool) == true)
             respond(id, ["error": err ?? "", "custom": SettingsStore.shared.value.custom.map { $0.name }])
         case "customRemove":
             let m = SettingsWindow.settingsModel
@@ -318,13 +320,54 @@ enum TestDriver {
             if let v = w?.contentView, let png = renderPNG(v), (try? png.write(to: URL(fileURLWithPath: cmd["path"] as? String ?? ""))) != nil {
                 respond(id, ["ok": true])
             } else { respond(id, ["error": "no window"]) }
+        case "browser":
+            if (cmd["open"] as? Bool) == true { EmojiBrowser.show() }
+            guard let b = EmojiBrowser.controller else { respond(id, ["error": "no browser"]); break }
+            if let q = cmd["search"] as? String { b.searchField.stringValue = q; b.reload() }
+            if let c = cmd["category"] as? String { b.categoryPopup.selectItem(withTitle: c); b.reload() }
+            if let n = cmd["select"] as? Int {
+                var flat: [IndexPath] = []
+                for (si, sec) in b.sections.enumerated() { for ii in sec.items.indices { flat.append(IndexPath(item: ii, section: si)) } }
+                if n < flat.count { b.select(flat[n]) }
+            }
+            if let press = cmd["press"] as? String {
+                switch press {
+                case "copy": b.copySelected()
+                case "hide": b.toggleHidden()
+                case "addName": b.addName()
+                case "showAll": b.showAllAgain()
+                default: break
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (cmd["wait"] as? Double ?? 0.5)) { respond(id, browserState()) }
+        case "browserPNG":
+            if let b = EmojiBrowser.controller, let v = b.window.contentView, let png = renderPNG(v),
+               (try? png.write(to: URL(fileURLWithPath: cmd["path"] as? String ?? ""))) != nil {
+                respond(id, ["ok": true])
+            } else { respond(id, ["error": "no browser"]) }
+        case "clipSave":
+            let pb = NSPasteboard.general
+            savedClipboard = (pb.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
+            respond(id, ["items": savedClipboard?.count ?? 0, "types": savedClipboard?.map { $0.map { $0.0.rawValue } } ?? []])
+        case "clipRestore":
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            let items: [NSPasteboardItem] = (savedClipboard ?? []).compactMap { pairs in
+                guard !pairs.isEmpty else { return nil }
+                let item = NSPasteboardItem()
+                for (t, d) in pairs { item.setData(d, forType: t) }
+                return item
+            }
+            if !items.isEmpty { pb.writeObjects(items) }
+            respond(id, ["restored": items.count, "types": (pb.pasteboardItems ?? []).map { $0.types.map(\.rawValue) }])
         case "set":
             SettingsStore.shared.update { st in
                 if let v = cmd["skinTone"] as? Int { st.skinTone = v }
                 if let v = cmd["minChars"] as? Int { st.minChars = v }
+                if let v = cmd["trigger"] as? String { st.trigger = v }
             }
             let v = SettingsStore.shared.value
-            respond(id, ["skinTone": v.skinTone, "minChars": v.minChars])
+            respond(id, ["skinTone": v.skinTone, "minChars": v.minChars, "trigger": v.trigger])
         case "exclude":
             if let add = cmd["add"] as? String { _ = Rules.normalizedEntry(add).map { e in SettingsStore.shared.update { if !$0.excluded.contains(e) { $0.excluded.append(e) } } } }
             if let rm = cmd["remove"] as? String { SettingsStore.shared.update { $0.excluded.removeAll { $0.caseInsensitiveCompare(rm) == .orderedSame } } }
@@ -333,6 +376,35 @@ enum TestDriver {
         default:
             respond(id, ["error": "unknown command \(name)"])
         }
+    }
+
+    static func browserState() -> [String: Any] {
+        guard let b = EmojiBrowser.controller else { return ["error": "no browser"] }
+        let db = EmojiDB.all
+        let flat = b.sections.flatMap { $0.items }
+        return [
+            "visible": b.window.isVisible,
+            "key": b.window.isKeyWindow,
+            "search": b.searchField.stringValue,
+            "category": b.category,
+            "count": b.countLabel.stringValue,
+            "empty": b.emptyLabel.isHidden ? "" : b.emptyLabel.stringValue,
+            "headings": b.sections.compactMap { $0.title },
+            "first": flat.prefix(8).map { db[$0].name },
+            "total": flat.count,
+            "selected": b.selected.map { db[$0].name } ?? "",
+            "selectedGlyph": b.selected.map { b.glyph($0) } ?? "",
+            "description": b.descriptionLabel.stringValue,
+            "names": b.namesLabel.stringValue,
+            "tags": b.tagsLabel.stringValue,
+            "hideTitle": b.hideButton.title,
+            "copied": !b.copiedLabel.isHidden,
+            "footer": b.footerLabel.stringValue,
+            "showAllVisible": !b.showAllButton.isHidden,
+            "hidden": SettingsStore.shared.value.hidden,
+            "firstResponder": String(describing: type(of: b.window.firstResponder ?? b.window)),
+            "sheet": b.window.attachedSheet != nil,
+        ]
     }
 
     static func updateFields() -> [String: Any] {
@@ -434,6 +506,7 @@ enum TestDriver {
             ("/", kVK_ANSI_Slash, false), (".", kVK_ANSI_Period, false), (",", kVK_ANSI_Comma, false),
             ("_", kVK_ANSI_Minus, true), ("-", kVK_ANSI_Minus, false), ("+", kVK_ANSI_Equal, true), ("=", kVK_ANSI_Equal, false),
             ("!", kVK_ANSI_1, true), ("?", kVK_ANSI_Slash, true), ("'", kVK_ANSI_Quote, false),
+            ("\\", kVK_ANSI_Backslash, false), ("`", kVK_ANSI_Grave, false), ("@", kVK_ANSI_2, true),
         ]
         for (c, k, s) in other { m[c] = (k, s) }
         return m
@@ -444,7 +517,7 @@ enum TestDriver {
         "left": (kVK_LeftArrow, []), "right": (kVK_RightArrow, []), "esc": (kVK_Escape, []), "bs": (kVK_Delete, []),
         "cmd-a": (kVK_ANSI_A, .maskCommand), "cmd-n": (kVK_ANSI_N, .maskCommand), "cmd-w": (kVK_ANSI_W, .maskCommand),
         "ctrl-u": (kVK_ANSI_U, .maskControl), "ctrl-c": (kVK_ANSI_C, .maskControl), "cmd-delete": (kVK_Delete, .maskCommand),
-        "shift-tab": (kVK_Tab, .maskShift), "cmd-z": (kVK_ANSI_Z, .maskCommand), "cmd-q": (kVK_ANSI_Q, .maskCommand),
+        "shift-tab": (kVK_Tab, .maskShift), "cmd-z": (kVK_ANSI_Z, .maskCommand), "cmd-q": (kVK_ANSI_Q, .maskCommand), "cmd-c": (kVK_ANSI_C, .maskCommand), "delete": (kVK_Delete, []),
     ]
 
     private static func key(_ code: Int, flags: CGEventFlags, char: String?) {
