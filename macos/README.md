@@ -15,6 +15,7 @@ same shortcodes, search ranking, settings and skipped apps and sites.
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord, slack.com, discord.com,
   x.com and twitter.com are skipped by default; add any app or website in Settings.
 - Lives in the menu bar: **Settings…**, **Enabled** and **Quit EmojiPop**.
+- Optional update check: if you say yes when asked, EmojiPop looks for a new version once a day and tells you.
 
 Requires an Apple Silicon Mac (M1 or later) with macOS 13 Ventura or later.
 
@@ -40,7 +41,7 @@ Opening EmojiPop again while it's running opens Settings. To quit, use **Quit Em
 
 The Settings window has the same options as on Windows, in three tabs:
 
-- **General**: **Enabled**, **Start at login** (a standard macOS login item; you can also see it in System Settings ›
+- **General**: **Enabled**, **Start at login**, **Check for updates once a day** (a standard macOS login item; you can also see it in System Settings ›
   General › Login Items), **Skin tone**, and **Show suggestions after** 1, 2 or 3 letters.
 - **Skipped apps and sites** ("Turned off in these apps and websites"): add an open app with **Add Open App**, or type an app name
   (`Slack`), a bundle ID (`com.tinyspeck.slackmacgap`) or a website (`example.com`, which also covers its
@@ -86,6 +87,34 @@ Set `EMOJIPOP_LOG=1` in the environment (for example, `EMOJIPOP_LOG=1 /Applicati
 to log why an app or site was skipped to `$TMPDIR/emojipop.log`. The same lines always go to the unified log:
 `log stream --predicate 'subsystem == "me.campanale.EmojiPop"'`.
 
+## Update check (opt-in)
+
+EmojiPop asks once whether to check for updates: new users as the last step of the welcome window, people
+upgrading from 0.4.0 or earlier in a small dialog a few seconds after launch. **Check once a day** turns it on and
+checks right away; **No thanks**, or closing the dialog, turns it off. Either way it's never asked again, and you
+can change it any time with **Check for updates once a day** in Settings › General.
+
+When it's on, EmojiPop does exactly this, at most once every 24 hours (first about a minute after launch, then on
+a timer every few hours):
+
+- `GET https://emojipop.campanale.me/version.json`, a static file that holds only `{"version": "0.4.1"}`.
+- HTTPS only, no cookies, no cache, no stored credentials, `User-Agent: EmojiPop` (no version, no system details),
+  a 15-second timeout, and it stops reading after 4 KB. Nothing about you or what you type is sent, and the site
+  (GitHub Pages) gives no one request logs.
+- The time of the attempt is saved before the request, so a failing network is retried once a day at most.
+  Errors are silent.
+
+If the file names a newer version, **Update to 0.4.2…** appears at the top of the menu bar menu, and you get one
+notification per version ("EmojiPop 0.4.2 is available. Click to update."). macOS asks for notification
+permission only then; if you say no, the menu item is enough. Either one opens
+`https://github.com/pcamp96/emojipop/releases/download/v<version>/EmojiPop.dmg` in your browser. The link is
+built from the version number, never taken from the file. Install it like the first time (drag to Applications
+and replace); your settings and permissions carry over.
+
+The answer and the check times are stored in `settings.json` as `update_check` (`null` until asked, then `true`
+or `false`), `last_update_check` (Unix seconds) and `notified_version`, the same fields as on Windows
+([design/update-check.md](../design/update-check.md)).
+
 ## How it works
 
 | Piece | File |
@@ -98,6 +127,7 @@ to log why an app or site was skipped to `$TMPDIR/emojipop.log`. The same lines 
 | Your shortcuts: validation, emoji lookup, image files (no AppKit, unit tested) | [Sources/EmojiPopCore/Custom.swift](Sources/EmojiPopCore/Custom.swift) |
 | Pasting snippets and images, with the clipboard saved and restored | [Sources/EmojiPop/Paster.swift](Sources/EmojiPop/Paster.swift) |
 | Settings › Your shortcuts and the add/edit sheet | [Sources/EmojiPop/ShortcutsSettings.swift](Sources/EmojiPop/ShortcutsSettings.swift) |
+| Update check: version and feed parsing, URLs (unit tested); the request, prompt and notification | [UpdateCheck.swift](Sources/EmojiPopCore/UpdateCheck.swift), [Updater.swift](Sources/EmojiPop/Updater.swift) |
 | Menu bar menu, Settings window, welcome window | [StatusMenu.swift](Sources/EmojiPop/StatusMenu.swift), [SettingsWindow.swift](Sources/EmojiPop/SettingsWindow.swift), [Onboarding.swift](Sources/EmojiPop/Onboarding.swift) |
 
 The core logic is a line-for-line port of the Windows `src/engine.rs`, `src/data.rs` and `src/settings.rs`,
@@ -113,7 +143,7 @@ run on background queues, never in the tap callback. If macOS disables the tap f
 it back on right away. For Chromium and Electron apps, EmojiPop sets `AXManualAccessibility` (or
 `AXEnhancedUserInterface` on older builds) so they report the caret.
 
-EmojiPop never connects to the internet.
+EmojiPop connects to the internet only for the update check above, and only if you turned it on.
 
 ## Limits
 
@@ -137,14 +167,15 @@ Needs Swift 5.9 or later (Xcode 15+) on an Apple Silicon Mac; built and tested w
 
 ```sh
 cd macos
-swift test                         # unit tests (engine, search, settings, your shortcuts, popup placement)
+swift test                         # unit tests (engine, search, settings, your shortcuts, update check, popup placement)
 scripts/build-app.sh               # build/EmojiPop.app, arm64, signed with your Developer ID identity
 UNSIGNED=1 scripts/build-app.sh    # the same with an ad-hoc signature
 cd .. && scripts/release-mac.sh    # tests, app, notarization, macos/dist/EmojiPop.dmg, verification
 ```
 
 `scripts/release-mac.sh` signs with the first "Developer ID Application" identity in the keychain (or
-`SIGN_IDENTITY`). The app uses the hardened runtime and needs no entitlements. For notarization it uses either
+`SIGN_IDENTITY`). The app uses the hardened runtime and needs no entitlements (it isn't sandboxed, so the update check needs no
+network entitlement). For notarization it uses either
 a notarytool keychain profile named `emojipop-notary` (or `NOTARY_PROFILE`):
 
 ```sh

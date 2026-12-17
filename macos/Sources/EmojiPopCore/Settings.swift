@@ -23,12 +23,34 @@ public struct Settings: Codable, Equatable {
     public var custom: [CustomEntry] = []
     /// In skipped apps and sites, still offer the user's own shortcuts (only those).
     public var customInSkipped = true
+    /// nil = not asked yet, true = check for updates once a day, false = never (design/update-check.md).
+    public var updateCheck: Bool?
+    /// Unix seconds of the last update check attempt.
+    public var lastUpdateCheck: Int64 = 0
+    /// The newest version the user was already notified about.
+    public var notifiedVersion = ""
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case enabled, skinTone = "skin_tone", minChars = "min_chars", excluded, welcomed, usage, custom
         case customInSkipped = "custom_in_skipped"
+        case updateCheck = "update_check", lastUpdateCheck = "last_update_check", notifiedVersion = "notified_version"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encode(skinTone, forKey: .skinTone)
+        try c.encode(minChars, forKey: .minChars)
+        try c.encode(excluded, forKey: .excluded)
+        try c.encode(welcomed, forKey: .welcomed)
+        try c.encode(usage, forKey: .usage)
+        try c.encode(custom, forKey: .custom)
+        try c.encode(customInSkipped, forKey: .customInSkipped)
+        try c.encode(updateCheck, forKey: .updateCheck) // null while not asked, as on Windows
+        try c.encode(lastUpdateCheck, forKey: .lastUpdateCheck)
+        try c.encode(notifiedVersion, forKey: .notifiedVersion)
     }
 
     // Missing or malformed fields fall back to defaults, like serde(default).
@@ -42,6 +64,9 @@ public struct Settings: Codable, Equatable {
         welcomed = (try? c.decode(Bool.self, forKey: .welcomed)) ?? d.welcomed
         usage = (try? c.decode([String: UInt32].self, forKey: .usage)) ?? d.usage
         customInSkipped = (try? c.decode(Bool.self, forKey: .customInSkipped)) ?? d.customInSkipped
+        updateCheck = (try? c.decodeIfPresent(Bool.self, forKey: .updateCheck)) ?? nil
+        lastUpdateCheck = (try? c.decode(Int64.self, forKey: .lastUpdateCheck)) ?? d.lastUpdateCheck
+        notifiedVersion = (try? c.decode(String.self, forKey: .notifiedVersion)) ?? d.notifiedVersion
         // Invalid entries are skipped one by one; the first of two with the same name wins.
         var entries: [CustomEntry] = []
         if var list = try? c.nestedUnkeyedContainer(forKey: .custom) {

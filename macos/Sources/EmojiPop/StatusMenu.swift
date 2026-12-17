@@ -7,6 +7,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     private let enabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
     private let permissionItem = NSMenuItem(title: "Allow Access…", action: #selector(showPermissions), keyEquivalent: "")
+    private let updateItem = NSMenuItem(title: "Update…", action: #selector(openUpdate), keyEquivalent: "")
+    private let updateSeparator = NSMenuItem.separator()
 
     override init() {
         super.init()
@@ -16,7 +18,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         let quit = NSMenuItem(title: "Quit EmojiPop", action: #selector(quit), keyEquivalent: "q")
-        for i in [permissionItem, settings, enabledItem, quit] { i.target = self }
+        for i in [updateItem, permissionItem, settings, enabledItem, quit] { i.target = self }
+        menu.addItem(updateItem)
+        menu.addItem(updateSeparator)
         menu.addItem(permissionItem)
         menu.addItem(settings)
         menu.addItem(enabledItem)
@@ -29,12 +33,30 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         enabledItem.state = SettingsStore.shared.value.enabled ? .on : .off
         permissionItem.isHidden = Permissions.all && KeyTap.shared.running
+        if let v = Updater.shared.available {
+            updateItem.title = "Update to \(v)…"
+            updateItem.isHidden = false
+        } else {
+            updateItem.isHidden = true
+        }
+        updateSeparator.isHidden = updateItem.isHidden
     }
+
+    @objc func openUpdate() { Updater.shared.openAvailable() }
 
     /// Titles and states of the menu items, for tests.
     func describe() -> [[String: Any]] {
         menuNeedsUpdate(menu)
         return menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { ["title": $0.title, "on": $0.state == .on] }
+    }
+
+    /// Chooses a visible menu item by title, as a click would (tests).
+    @discardableResult
+    func press(_ title: String) -> Bool {
+        menuNeedsUpdate(menu)
+        guard let i = menu.items.firstIndex(where: { !$0.isHidden && $0.title == title }) else { return false }
+        menu.performActionForItem(at: i)
+        return true
     }
 
     @objc func showSettings() { SettingsWindow.show() }

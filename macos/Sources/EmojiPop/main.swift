@@ -80,12 +80,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RunLoop.main.add(t, forMode: .common)
         permissionTimer = t
 
+        Updater.shared.start()
         let firstRun = !settings.welcomed
         if firstRun { SettingsStore.shared.update { $0.welcomed = true } }
         if firstRun || !Permissions.all || !KeyTap.shared.running {
-            Onboarding.show()
-        } else if !launchedAtLogin() {
-            SettingsWindow.show()
+            Onboarding.show() // asks about updates as its last step
+        } else {
+            if !launchedAtLogin() { SettingsWindow.show() }
+            // Upgraders from 0.4.0 and earlier: ask once, a few seconds after launch.
+            UpdatePrompt.showIfNeeded()
         }
 
         #if EMOJIPOP_TESTDRIVER
@@ -94,7 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        SettingsWindow.show()
+        // Clicking our notification also "reopens" the app; that click only opens the download.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            if Date().timeIntervalSince(Updater.shared.lastNotificationClick) > 2 { SettingsWindow.show() }
+        }
         return false
     }
 

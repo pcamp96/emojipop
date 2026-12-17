@@ -1,0 +1,73 @@
+// The tests listed in design/update-check.md.
+import XCTest
+@testable import EmojiPopCore
+
+final class UpdateCheckTests: XCTestCase {
+    func testOldFileLoadsWithUpdateCheckNull() throws {
+        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"enabled":true,"custom":[]}"#.utf8))
+        XCTAssertNil(s.updateCheck)
+        XCTAssertEqual(s.lastUpdateCheck, 0)
+        XCTAssertEqual(s.notifiedVersion, "")
+    }
+
+    func testRoundTripOfAllThreeFields() throws {
+        for value in [nil, true, false] as [Bool?] {
+            var s = Settings()
+            s.updateCheck = value
+            s.lastUpdateCheck = 1_766_000_000
+            s.notifiedVersion = "0.4.2"
+            let data = try JSONEncoder().encode(s)
+            let json = String(data: data, encoding: .utf8)!
+            XCTAssertTrue(json.contains("\"update_check\":\(value.map { "\($0)" } ?? "null")"), json)
+            XCTAssertTrue(json.contains("\"last_update_check\":1766000000"))
+            XCTAssertTrue(json.contains("\"notified_version\":\"0.4.2\""))
+            XCTAssertEqual(try JSONDecoder().decode(Settings.self, from: data), s)
+        }
+        // Windows writes an explicit null.
+        let w = try JSONDecoder().decode(Settings.self, from: Data(#"{"update_check":null,"last_update_check":5,"notified_version":""}"#.utf8))
+        XCTAssertNil(w.updateCheck)
+        XCTAssertEqual(w.lastUpdateCheck, 5)
+    }
+
+    func testVersionParsing() {
+        XCTAssertEqual(AppVersion("0.4.1")?.description, "0.4.1")
+        XCTAssertEqual(AppVersion("9999.0.10")?.description, "9999.0.10")
+        for bad in ["v0.4.1", "0.4", "0.4.1-beta", "1.2.3.4", "00000.1.1", "", "a.b.c", "1..2", " 0.4.1", "0.4.1 ", "１.2.3"] {
+            XCTAssertNil(AppVersion(bad), bad)
+        }
+    }
+
+    func testNumericCompare() {
+        XCTAssertGreaterThan(AppVersion("0.10.0")!, AppVersion("0.9.9")!)
+        XCTAssertGreaterThan(AppVersion("1.0.0")!, AppVersion("0.99.99")!)
+        XCTAssertGreaterThan(AppVersion("0.4.2")!, AppVersion("0.4.1")!)
+        XCTAssertEqual(AppVersion("0.4.1")!, AppVersion("0.4.1")!)
+        XCTAssertFalse(AppVersion("0.4.1")! > AppVersion("0.4.1")!)
+    }
+
+    func testFeedParsing() {
+        XCTAssertEqual(UpdateCheck.parseFeed(Data(#"{"version":"0.4.2"}"#.utf8))?.description, "0.4.2")
+        XCTAssertEqual(UpdateCheck.parseFeed(Data(#"{"version":"0.4.2","notes":"hi","url":"https://evil.example/x.dmg"}"#.utf8))?.description, "0.4.2")
+        XCTAssertNil(UpdateCheck.parseFeed(Data(#"{"name":"0.4.2"}"#.utf8)))
+        XCTAssertNil(UpdateCheck.parseFeed(Data(#"{"version":"v0.4.2"}"#.utf8)))
+        XCTAssertNil(UpdateCheck.parseFeed(Data(#"{"version":42}"#.utf8)))
+        XCTAssertNil(UpdateCheck.parseFeed(Data(#"["0.4.2"]"#.utf8)))
+        XCTAssertNil(UpdateCheck.parseFeed(Data("not json".utf8)))
+        let padded = #"{"version":"0.4.2","pad":""# + String(repeating: "x", count: 4100) + #""}"#
+        XCTAssertNil(UpdateCheck.parseFeed(Data(padded.utf8)))
+    }
+
+    func testURLsBuiltFromVersion() {
+        let v = AppVersion("0.4.2")!
+        XCTAssertEqual(UpdateCheck.dmgURL(v).absoluteString, "https://github.com/pcamp96/emojipop/releases/download/v0.4.2/EmojiPop.dmg")
+        XCTAssertEqual(UpdateCheck.installerURL(v).absoluteString, "https://github.com/pcamp96/emojipop/releases/download/v0.4.2/EmojiPop-Setup.exe")
+        XCTAssertEqual(UpdateCheck.releasePageURL(v).absoluteString, "https://github.com/pcamp96/emojipop/releases/tag/v0.4.2")
+    }
+
+    func testOncePerDay() {
+        XCTAssertTrue(UpdateCheck.isDue(lastCheck: 0, now: 1_766_000_000))
+        XCTAssertFalse(UpdateCheck.isDue(lastCheck: 1_766_000_000, now: 1_766_000_000 + 86_399))
+        XCTAssertTrue(UpdateCheck.isDue(lastCheck: 1_766_000_000, now: 1_766_000_000 + 86_400))
+        XCTAssertTrue(UpdateCheck.isDue(lastCheck: 1_766_000_000 + 999, now: 1_766_000_000)) // clock set back
+    }
+}

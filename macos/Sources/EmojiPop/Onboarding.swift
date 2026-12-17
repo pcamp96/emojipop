@@ -8,7 +8,15 @@ final class OnboardingModel: ObservableObject {
     @Published var accessibility = Permissions.accessibility
     @Published var inputMonitoring = Permissions.inputMonitoring
     @Published var tapRunning = KeyTap.shared.running
+    /// The answer to "Get told about updates?" (nil until answered).
+    @Published var updateCheck = SettingsStore.shared.value.updateCheck
     private var timer: Timer?
+
+    func answerUpdates(_ yes: Bool) {
+        guard SettingsStore.shared.value.updateCheck == nil else { return }
+        Updater.shared.setEnabled(yes, checkNow: true)
+        updateCheck = yes
+    }
 
     var ready: Bool { accessibility && inputMonitoring && tapRunning }
 
@@ -76,7 +84,7 @@ struct OnboardingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text("To see what you type and insert emoji, macOS asks you to allow two things. EmojiPop never connects to the internet, and it can't see what you type in password fields.")
+            Text("To see what you type and insert emoji, macOS asks you to allow two things. EmojiPop never sends what you type anywhere, and it can't see what you type in password fields.")
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 14) {
                 PermissionRow(
@@ -101,6 +109,20 @@ struct OnboardingView: View {
             .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor)))
 
+            // Last step: the update question, asked once.
+            Group {
+                if let on = model.updateCheck {
+                    Label(on ? "EmojiPop will check for updates once a day." : "EmojiPop won't check for updates. You can turn it on in Settings.",
+                          systemImage: on ? "arrow.down.circle" : "minus.circle")
+                        .foregroundStyle(.secondary)
+                } else {
+                    UpdateQuestion { model.answerUpdates($0) }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor)))
+                }
+            }
+
             HStack {
                 if model.ready {
                     Label("You're all set. EmojiPop lives in the menu bar.", systemImage: "checkmark.seal.fill")
@@ -110,8 +132,12 @@ struct OnboardingView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(model.ready ? "Done" : "Later", action: done)
-                    .keyboardShortcut(model.ready ? .defaultAction : .cancelAction)
+                if model.updateCheck != nil {
+                    Button(model.ready ? "Done" : "Later", action: done)
+                        .keyboardShortcut(model.ready ? .defaultAction : .cancelAction)
+                } else {
+                    Button(model.ready ? "Done" : "Later", action: done)
+                }
             }
         }
         .padding(24)
@@ -124,6 +150,7 @@ enum Onboarding {
     private static let model = OnboardingModel()
 
     static func show() {
+        model.updateCheck = SettingsStore.shared.value.updateCheck
         model.startPolling()
         if window == nil {
             let host = NSHostingController(rootView: OnboardingView(model: model) { Onboarding.close() })
@@ -135,6 +162,8 @@ enum Onboarding {
             window = w
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
                 model.stopPolling()
+                // Closing without answering counts as No thanks.
+                model.answerUpdates(false)
             }
         }
         NSApp.activate(ignoringOtherApps: true)

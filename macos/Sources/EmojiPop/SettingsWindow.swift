@@ -188,6 +188,13 @@ struct SettingsView: View {
                         Text("\(SettingsView.toneSample(i))  \(SettingsView.tones[i])").tag(i)
                     }
                 }
+                Toggle("Check for updates once a day", isOn: Binding(
+                    get: { model.settings.updateCheck == true },
+                    set: { on in
+                        Updater.shared.setEnabled(on, checkNow: false)
+                        model.reload()
+                        if on { Updater.shared.checkIfDue() }
+                    }))
                 Picker("Show suggestions after", selection: Binding(
                     get: { model.settings.clampedMinChars },
                     set: { v in model.set { $0.minChars = v } })) {

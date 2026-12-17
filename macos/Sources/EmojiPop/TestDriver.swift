@@ -7,6 +7,7 @@
 import AppKit
 import Carbon
 import EmojiPopCore
+import UserNotifications
 
 enum TestDriver {
     static let command = Notification.Name("me.campanale.EmojiPop.test.command")
@@ -217,6 +218,106 @@ enum TestDriver {
             }
             Paster.pasteForTest(item)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { respond(id, ["ok": true, "types": item.types.map(\.rawValue)]) }
+        case "updateFeed":
+            if let u = (cmd["url"] as? String).flatMap(URL.init(string:)) { Updater.shared.feedURL = u }
+            respond(id, ["feed": Updater.shared.feedURL.absoluteString])
+        case "updateReset":
+            SettingsStore.shared.update { st in
+                if cmd.keys.contains("check") { st.updateCheck = cmd["check"] as? Bool }
+                if let l = cmd["last"] as? Int { st.lastUpdateCheck = Int64(l) }
+                if let n = cmd["notified"] as? String { st.notifiedVersion = n }
+            }
+            updateState(id)
+        case "updateState":
+            updateState(id)
+        case "updateCheckNow":
+            Updater.shared.checkIfDue()
+            DispatchQueue.main.asyncAfter(deadline: .now() + (cmd["wait"] as? Double ?? 2)) { updateState(id) }
+        case "showUpdatePrompt":
+            UpdatePrompt.show()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { updateState(id) }
+        case "pressOwn":
+            // Clicks a button in one of our own windows through Accessibility. In-process AX calls run
+            // directly on the calling thread, so this stays on the main thread like a real AX client's.
+            let title = cmd["title"] as? String ?? ""
+            let closeWindow = cmd["close"] as? String
+            DispatchQueue.main.async {
+                let app = AX.app(getpid())
+                var ok = false
+                for w in (AX.attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {
+                    if let wt = closeWindow {
+                        if AX.string(w, kAXTitleAttribute) == wt, let b = AX.element(w, kAXCloseButtonAttribute) {
+                            ok = AXUIElementPerformAction(b, kAXPressAction as CFString) == .success
+                        }
+                        continue
+                    }
+                    var queue = [w]
+                    while !queue.isEmpty, !ok {
+                        let e = queue.removeFirst()
+                        if ["AXButton", "AXCheckBox"].contains(AX.string(e, kAXRoleAttribute) ?? ""), AX.string(e, kAXTitleAttribute) == title || AX.string(e, kAXDescriptionAttribute) == title {
+                            ok = AXUIElementPerformAction(e, kAXPressAction as CFString) == .success
+                        }
+                        // Form rows: a label followed by its unlabeled switch.
+                        let kids = AX.children(e)
+                        for (i, k) in kids.enumerated() where !ok && i + 1 < kids.count {
+                            if AX.string(k, kAXRoleAttribute) == "AXStaticText", (AX.attr(k, kAXValueAttribute) as? String) == title || AX.string(k, kAXTitleAttribute) == title,
+                               AX.string(kids[i + 1], kAXRoleAttribute) == "AXCheckBox" {
+                                ok = AXUIElementPerformAction(kids[i + 1], kAXPressAction as CFString) == .success
+                            }
+                        }
+                        queue.append(contentsOf: kids)
+                    }
+                    if ok { break }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { var r = updateFields(); r["pressed"] = ok; respond(id, r) }
+            }
+        case "menuPress":
+            let ok = AppController.status?.press(cmd["title"] as? String ?? "") ?? false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { var r = updateFields(); r["pressed"] = ok; respond(id, r) }
+        case "notifications":
+            UNUserNotificationCenter.current().getNotificationSettings { st in
+                UNUserNotificationCenter.current().getDeliveredNotifications { list in
+                    let items = list.map { ["title": $0.request.content.title, "body": $0.request.content.body] }
+                    DispatchQueue.main.async { respond(id, ["auth": st.authorizationStatus.rawValue, "delivered": items]) }
+                }
+            }
+        case "clickBanner":
+            // Clicks our notification banner (or its entry) in Notification Center.
+            let text = cmd["text"] as? String ?? ""
+            Caret.queue.async {
+                var result: [String: Any] = ["clicked": false]
+                if let nc = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first {
+                    let app = AX.app(nc.processIdentifier)
+                    var queue = (AX.attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+                    var n = 0
+                    while !queue.isEmpty, n < 2000 {
+                        let e = queue.removeFirst()
+                        n += 1
+                        let label = [AX.string(e, kAXDescriptionAttribute), AX.string(e, kAXTitleAttribute), AX.string(e, kAXValueAttribute)]
+                            .compactMap { $0 }.joined(separator: " ")
+                        if label.contains(text) {
+                            var names: CFArray?
+                            AXUIElementCopyActionNames(e, &names)
+                            let actions = (names as? [String]) ?? []
+                            result["actions"] = actions
+                            result["role"] = AX.string(e, kAXRoleAttribute) ?? ""
+                            if actions.contains(kAXPressAction) {
+                                result["clicked"] = AXUIElementPerformAction(e, kAXPressAction as CFString) == .success
+                                break
+                            }
+                        }
+                        queue.append(contentsOf: AX.children(e))
+                    }
+                    result["visited"] = n
+                }
+                DispatchQueue.main.async { respond(id, result) }
+            }
+        case "windowPNG":
+            let title = cmd["title"] as? String ?? ""
+            let w = NSApp.windows.first { $0.isVisible && $0.title == title && !$0.title.contains("Settings") && $0.frame.width < 600 }
+            if let v = w?.contentView, let png = renderPNG(v), (try? png.write(to: URL(fileURLWithPath: cmd["path"] as? String ?? ""))) != nil {
+                respond(id, ["ok": true])
+            } else { respond(id, ["error": "no window"]) }
         case "set":
             SettingsStore.shared.update { st in
                 if let v = cmd["skinTone"] as? Int { st.skinTone = v }
@@ -233,6 +334,22 @@ enum TestDriver {
             respond(id, ["error": "unknown command \(name)"])
         }
     }
+
+    static func updateFields() -> [String: Any] {
+        let st = SettingsStore.shared.value
+        return [
+            "update_check": st.updateCheck.map { $0 as Any } ?? NSNull(),
+            "last_update_check": st.lastUpdateCheck,
+            "notified_version": st.notifiedVersion,
+            "available": Updater.shared.available?.description ?? "",
+            "promptVisible": UpdatePrompt.isVisible,
+            "onboardingVisible": Onboarding.isVisible,
+            "menu": AppController.status?.describe().map { $0["title"] as? String ?? "" } ?? [],
+            "feed": Updater.shared.feedURL.absoluteString,
+        ]
+    }
+
+    private static func updateState(_ id: String) { respond(id, updateFields()) }
 
     static func state() -> [String: Any] {
         let s = Popup.shared.snap
