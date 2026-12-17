@@ -8,6 +8,9 @@ Type `:` and a few letters in any app on Windows or macOS, then pick an emoji fr
 - Typing a full shortcode with the closing colon (`:tada:`) inserts 🎉 straight away.
 - A colon right after a letter or digit never triggers, so `12:30` and `http://` are left alone.
 - Emoji you use often move up the list.
+- **Your own shortcuts:** give any emoji your own name (`:lol` for 😂, the built-in names keep working), save
+  text snippets (`:shrug` for `¯\_(ツ)_/¯`, or a whole email sign-off), and add your own PNG, JPG or GIF images
+  (`:partyparrot`). They show above the built-in emoji. See [Your shortcuts](#your-shortcuts).
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord and x.com are skipped
   by default; add any app or website (`example.com`) in Settings.
 - Lives in the notification area on Windows and the menu bar on the Mac. Settings: on/off, skin tone, how many
@@ -34,7 +37,7 @@ installer puts the native ARM64 build on Windows on ARM PCs (Snapdragon and othe
 The installer and app are signed by Patrick Campanale. Each release also has the bare `EmojiPop.exe` (x64) and
 `EmojiPop-arm64.exe` if you'd rather not install anything.
 
-Settings live in `%APPDATA%\EmojiPop\settings.json`.
+Settings live in `%APPDATA%\EmojiPop\settings.json`, and your images in `%APPDATA%\EmojiPop\images`.
 
 ## Install on a Mac
 
@@ -44,6 +47,22 @@ Input Monitoring). Needs an Apple Silicon Mac (M1 or later) and macOS 13 or late
 Patrick Campanale and notarized by Apple.
 
 Everything Mac-specific (permissions, settings, limits, how it's built) is in [macos/README.md](macos/README.md).
+
+## Your shortcuts
+
+Open Settings and choose **Edit shortcuts…** (Windows) or the **Your shortcuts** tab (Mac), then **Add…**:
+
+- **Emoji:** paste an emoji or type the name of one (`joy`). That's also how you rename one: `:lol` → 😂.
+- **Text:** anything up to a full paragraph. One short line is typed for you; longer text or text with line
+  breaks is pasted.
+- **Image:** pick a PNG, JPG or GIF up to 10 MB. EmojiPop keeps a copy next to its settings and pastes it,
+  so it works anywhere you can paste a picture. Apps that take pasted files (Slack, Discord, Teams, Outlook,
+  web apps in a browser) get the original file, so GIFs stay animated; others get a still picture of the
+  first frame. Plain text boxes don't take pictures at all.
+
+Pasting puts your snippet or image on the clipboard for a moment, then puts back what was there before (and
+keeps it out of clipboard history). Your shortcuts also work in apps and sites that EmojiPop otherwise skips,
+like Slack; turn that off with **Use my shortcuts in skipped apps and sites**.
 
 ## Windows command line
 
@@ -69,6 +88,8 @@ The Mac version's internals are described in [macos/README.md](macos/README.md#h
 | Skipped apps and sites: foreground process name, browser address bar via UI Automation | [src/context.rs](src/context.rs) |
 | Settings window (native Win32 controls) and tray icon | [src/settings_ui.rs](src/settings_ui.rs), [src/tray.rs](src/tray.rs) |
 | Shortcode search and skin tones | [src/data.rs](src/data.rs) |
+| Your shortcuts: settings, paste with clipboard restore, image decoding (WIC) | [src/settings.rs](src/settings.rs), [src/clipboard.rs](src/clipboard.rs), [src/image.rs](src/image.rs) |
+| Your shortcuts window and Add/Edit dialog | [src/shortcuts_ui.rs](src/shortcuts_ui.rs) |
 | Installer (Inno Setup) | [installer/emojipop.iss](installer/emojipop.iss) |
 
 The replacement sends one backspace per typed character (the colon plus the query), then the emoji as

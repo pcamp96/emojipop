@@ -227,6 +227,8 @@ h2 { font-family: var(--display); font-size: clamp(30px, 3.6vw, 40px); line-heig
 /* Stays out of the way */
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
 .split .section-head { margin-bottom: 0; }
+/* Mirrored on wide screens so neighbouring splits don't repeat the same shape. */
+.split.flip > .section-head { order: 2; }
 .skiplist { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 8px; margin: 0; list-style: none; }
 .skiplist li { display: flex; align-items: center; justify-content: space-between; height: 52px; padding: 0 16px; border-radius: 8px; }
 .skiplist li + li { border-top: 1px solid var(--line); border-radius: 0; }
@@ -276,6 +278,7 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
 @media (max-width: 960px) {
   .hero { padding: 56px 40px 0; }
   .hero-text, .how, .split { grid-template-columns: 1fr; gap: 32px; }
+  .split.flip > .section-head { order: 0; }
   .features { grid-template-columns: 1fr 1fr; }
   .how .doc { order: 2; }
 }
@@ -423,12 +426,31 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
     </div>
   </section>
 
+  <section id="yours">
+    <div class="wrap split flip">
+      <div class="section-head">
+        <h2>Your own names, snippets and GIFs</h2>
+        <p>Give any emoji the name you'd actually type, save the text you type every day, or add your own PNG, JPG and GIF images. Your shortcuts show up first, and the built-in names keep working.</p>
+        <p>Images are pasted as the original file, so Slack, Discord, Teams and web apps get the GIF with its animation. Whatever you had copied comes back afterwards.</p>
+      </div>
+      <div>
+        <ul class="skiplist" aria-label="Examples of your own shortcuts">
+          <li><span class="name"><span class="sc">:lol</span> &rarr; <span class="e">😂</span></span><span class="kind">emoji</span></li>
+          <li><span class="name"><span class="sc">:shrug</span> &rarr; ¯\_(ツ)_/¯</span><span class="kind">text</span></li>
+          <li><span class="name"><span class="sc">:sig</span> &rarr; your email sign-off</span><span class="kind">text</span></li>
+          <li><span class="name"><span class="sc">:partyparrot</span> &rarr; your GIF</span><span class="kind">image</span></li>
+        </ul>
+        <p class="skiplist-cap">Added in Settings, under Your shortcuts</p>
+      </div>
+    </div>
+  </section>
+
   <section id="exclusions">
     <div class="wrap split">
       <div class="section-head">
         <h2>Stays out of apps that already have a picker</h2>
         <p>Slack, Discord and x.com have their own colon emoji menus, so EmojiPop sits those out by default and you never get two popups at once.</p>
-        <p>If another app or website does the same thing, add it to the list in Settings and EmojiPop leaves it alone too.</p>
+        <p>If another app or website does the same thing, add it to the list in Settings and EmojiPop leaves it alone too. Your own shortcuts still work there, unless you turn that off.</p>
       </div>
       <div>
         <ul class="skiplist" aria-label="Skipped by default">
@@ -472,6 +494,10 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
         <details>
           <summary>Which shortcodes does it use?</summary>
           <p>The GitHub and Slack style names from <a href="https://github.com/github/gemoji">gemoji</a>, about 1,870 emoji in all. Most aliases work, so <span class="sc">:+1:</span> and <span class="sc">:thumbsup:</span> both give you <span class="e">👍</span>. Search also matches the middle of names and tags, so you don't need to remember the exact one.</p>
+        </details>
+        <details>
+          <summary>Can I add my own emoji or GIFs?</summary>
+          <p>Yes. In Settings, open Your shortcuts and add a name for any emoji, a piece of text, or a PNG, JPG or GIF up to 10 MB. Text and images are pasted, so an image works anywhere you can paste a picture; plain text boxes can't take one. EmojiPop keeps a copy of each image next to its settings, on your computer only.</p>
         </details>
         <details>
           <summary>What does it run on?</summary>
