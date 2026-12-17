@@ -1,0 +1,309 @@
+// The Settings window: general options and the list of apps and websites to stay out of.
+
+import AppKit
+import EmojiPopCore
+import ServiceManagement
+import SwiftUI
+
+enum LoginItem {
+    static var status: SMAppService.Status { SMAppService.mainApp.status }
+    static var isOn: Bool { status == .enabled || status == .requiresApproval }
+
+    static func set(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            Log.info("login item \(on ? "register" : "unregister") failed: \(error)")
+        }
+    }
+}
+
+/// Mirrors the settings store for SwiftUI.
+final class SettingsModel: ObservableObject {
+    @Published var settings = SettingsStore.shared.value
+    @Published var loginItemOn = LoginItem.isOn
+    @Published var loginNeedsApproval = LoginItem.status == .requiresApproval
+    @Published var accessibility = Permissions.accessibility
+    @Published var inputMonitoring = Permissions.inputMonitoring
+    private var observers: [NSObjectProtocol] = []
+    private var timer: Timer?
+
+    init() {
+        observers.append(NotificationCenter.default.addObserver(forName: .settingsChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.reload()
+        })
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refreshStatus() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    deinit {
+        timer?.invalidate()
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    func reload() {
+        let s = SettingsStore.shared.value
+        if s != settings { settings = s }
+        refreshStatus()
+    }
+
+    func refreshStatus() {
+        let on = LoginItem.isOn, approval = LoginItem.status == .requiresApproval
+        if on != loginItemOn { loginItemOn = on }
+        if approval != loginNeedsApproval { loginNeedsApproval = approval }
+        let a = Permissions.accessibility, i = Permissions.inputMonitoring
+        if a != accessibility { accessibility = a }
+        if i != inputMonitoring { inputMonitoring = i }
+    }
+
+    func set(_ change: (inout EmojiPopCore.Settings) -> Void) {
+        SettingsStore.shared.update(change)
+        settings = SettingsStore.shared.value
+    }
+
+    func changedExclusions(_ change: (inout EmojiPopCore.Settings) -> Void) {
+        set(change)
+        Exclusions.shared.markDirty()
+    }
+
+    /// Adds what the user typed; false if it isn't an app or a website.
+    @discardableResult
+    func add(_ entry: String) -> Bool {
+        guard let e = Rules.normalizedEntry(entry), !e.isEmpty else { return false }
+        changedExclusions { s in
+            if !s.excluded.contains(where: { $0.caseInsensitiveCompare(e) == .orderedSame }) { s.excluded.append(e) }
+        }
+        return true
+    }
+}
+
+struct ExclusionRow: View {
+    let entry: String
+    let remove: () -> Void
+
+    private var info: (title: String, subtitle: String?, icon: NSImage?) {
+        switch Rules.parse(entry) {
+        case .bundleID(let id):
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+                return (name, entry, NSWorkspace.shared.icon(forFile: url.path))
+            }
+            return (entry, "App", nil)
+        case .appName:
+            return (entry, "App", nil)
+        case .site:
+            return (entry, "Website", nil)
+        case nil:
+            return (entry, nil, nil)
+        }
+    }
+
+    var body: some View {
+        let i = info
+        HStack(spacing: 8) {
+            if let icon = i.icon {
+                Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+            } else {
+                Image(systemName: Rules.parse(entry).map { if case .site = $0 { return "globe" } else { return "app" } } ?? "questionmark")
+                    .frame(width: 20, height: 20)
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(i.title)
+                if let s = i.subtitle { Text(s).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            Button(action: remove) { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
+                .buttonStyle(.borderless)
+                .help("Remove \(i.title)")
+                .accessibilityLabel("Remove \(i.title)")
+        }
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var model: SettingsModel
+    @State private var newEntry = ""
+    @State private var invalidEntry = false
+    @State private var confirmClear = false
+
+    static let tones = ["Default (yellow)", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"]
+
+    private var runningApps: [NSRunningApplication] {
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() && $0.bundleIdentifier != nil }
+            .filter { seen.insert($0.bundleIdentifier!).inserted }
+            .sorted { ($0.localizedName ?? "").localizedCaseInsensitiveCompare($1.localizedName ?? "") == .orderedAscending }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("EmojiPop").font(.title2.weight(.semibold))
+                        Text("Version \(appVersion). Type : and a few letters in any app.").foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            if !(model.accessibility && model.inputMonitoring) {
+                Section {
+                    Label("EmojiPop needs Accessibility and Input Monitoring access to work.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Button("Allow Access…") { Onboarding.show() }
+                }
+            }
+
+            Section("General") {
+                Toggle("Enabled", isOn: Binding(
+                    get: { model.settings.enabled },
+                    set: { AppController.setEnabled($0) }))
+                Toggle("Start at login", isOn: Binding(
+                    get: { model.loginItemOn },
+                    set: { LoginItem.set($0); model.refreshStatus() }))
+                if model.loginNeedsApproval {
+                    HStack {
+                        Text("Allow EmojiPop in Login Items to finish.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                }
+                Picker("Skin tone", selection: Binding(
+                    get: { model.settings.clampedSkinTone },
+                    set: { v in model.set { $0.skinTone = v } })) {
+                    ForEach(0..<6) { i in
+                        Text("\(SettingsView.toneSample(i))  \(SettingsView.tones[i])").tag(i)
+                    }
+                }
+                Picker("Show suggestions after", selection: Binding(
+                    get: { model.settings.clampedMinChars },
+                    set: { v in model.set { $0.minChars = v } })) {
+                    Text("1 letter").tag(1)
+                    Text("2 letters").tag(2)
+                    Text("3 letters").tag(3)
+                }
+            }
+
+            Section {
+                ForEach(model.settings.excluded, id: \.self) { entry in
+                    ExclusionRow(entry: entry) {
+                        model.changedExclusions { $0.excluded.removeAll { $0 == entry } }
+                    }
+                }
+                if model.settings.excluded.isEmpty {
+                    Text("EmojiPop works everywhere.").foregroundStyle(.secondary)
+                }
+                HStack {
+                    TextField("App or website", text: $newEntry, prompt: Text("Slack, com.example.app or example.com"))
+                        .labelsHidden()
+                        .onSubmit(addTyped)
+                    Button("Add", action: addTyped).disabled(newEntry.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                HStack {
+                    Menu("Add Open App") {
+                        let apps = runningApps
+                        if apps.isEmpty { Text("No other apps are open") }
+                        ForEach(apps, id: \.processIdentifier) { app in
+                            Button {
+                                model.add(app.bundleIdentifier!)
+                            } label: {
+                                if let icon = app.icon {
+                                    Image(nsImage: SettingsView.small(icon))
+                                }
+                                Text(app.localizedName ?? app.bundleIdentifier!)
+                            }
+                        }
+                    }
+                    .fixedSize()
+                    Spacer()
+                    Button("Restore Defaults") {
+                        model.changedExclusions { $0.excluded = EmojiPopCore.Settings.defaultExcluded }
+                    }
+                }
+            } header: {
+                Text("Turned off in these apps and websites")
+            } footer: {
+                Text("For apps and sites that already have their own :emoji: picker.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    Button("Clear Usage History…") { confirmClear = true }
+                    Spacer()
+                    Link("GitHub", destination: githubURL)
+                    Text("·").foregroundStyle(.secondary)
+                    Link("Website", destination: websiteURL)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 500)
+        .frame(minHeight: 560, idealHeight: 700)
+        .alert("Enter an app like Slack or com.example.app, or a website like example.com.", isPresented: $invalidEntry) {
+            Button("OK", role: .cancel) {}
+        }
+        .alert("Forget which emoji you use most?", isPresented: $confirmClear) {
+            Button("Clear", role: .destructive) { model.set { $0.usage = [:] } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Suggestions go back to the default order.")
+        }
+    }
+
+    private func addTyped() {
+        let t = newEntry.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        if model.add(t) { newEntry = "" } else { invalidEntry = true }
+    }
+
+    static func toneSample(_ tone: Int) -> String {
+        guard let i = EmojiData.exact(EmojiDB.all, "wave") else { return "" }
+        return EmojiData.withSkinTone(EmojiDB.all[i], tone)
+    }
+
+    static func small(_ icon: NSImage) -> NSImage {
+        let img = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in
+            icon.draw(in: r)
+            return true
+        }
+        return img
+    }
+}
+
+enum SettingsWindow {
+    private static var window: NSWindow?
+    private static let model = SettingsModel()
+
+    static func show() {
+        model.reload()
+        if window == nil {
+            let host = NSHostingController(rootView: SettingsView(model: model))
+            let w = NSWindow(contentViewController: host)
+            w.title = "EmojiPop Settings"
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            w.isReleasedWhenClosed = false
+            w.setContentSize(NSSize(width: 500, height: 700))
+            w.contentMinSize = NSSize(width: 500, height: 480)
+            w.center()
+            w.setFrameAutosaveName("EmojiPopSettings")
+            window = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    static var isVisible: Bool { window?.isVisible ?? false }
+
+    static func close() { window?.close() }
+
+    /// Renders the window's content to PNG data (no screen capture permission needed).
+    static func pngData() -> Data? {
+        window?.contentView.flatMap { renderPNG($0) }
+    }
+}

@@ -1,0 +1,69 @@
+// The menu bar icon and its menu: Settings…, Enabled, Quit.
+
+import AppKit
+
+final class StatusMenu: NSObject, NSMenuDelegate {
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let menu = NSMenu()
+    private let enabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
+    private let permissionItem = NSMenuItem(title: "Allow Access…", action: #selector(showPermissions), keyEquivalent: "")
+
+    override init() {
+        super.init()
+        item.button?.image = StatusMenu.icon()
+        item.button?.toolTip = "EmojiPop"
+        item.button?.setAccessibilityLabel("EmojiPop")
+
+        let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        let quit = NSMenuItem(title: "Quit EmojiPop", action: #selector(quit), keyEquivalent: "q")
+        for i in [permissionItem, settings, enabledItem, quit] { i.target = self }
+        menu.addItem(permissionItem)
+        menu.addItem(settings)
+        menu.addItem(enabledItem)
+        menu.addItem(.separator())
+        menu.addItem(quit)
+        menu.delegate = self
+        item.menu = menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        enabledItem.state = SettingsStore.shared.value.enabled ? .on : .off
+        permissionItem.isHidden = Permissions.all && KeyTap.shared.running
+    }
+
+    /// Titles and states of the menu items, for tests.
+    func describe() -> [[String: Any]] {
+        menuNeedsUpdate(menu)
+        return menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { ["title": $0.title, "on": $0.state == .on] }
+    }
+
+    @objc func showSettings() { SettingsWindow.show() }
+    @objc func showPermissions() { Onboarding.show() }
+    @objc func quit() { NSApp.terminate(nil) }
+
+    @objc func toggleEnabled() {
+        AppController.setEnabled(!SettingsStore.shared.value.enabled)
+    }
+
+    /// A sideways colon-smile, drawn as a template image so it follows the menu bar's color.
+    static func icon() -> NSImage {
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            NSColor.black.set()
+            let tile = NSBezierPath(roundedRect: NSRect(x: 1.5, y: 1.5, width: 15, height: 15), xRadius: 4, yRadius: 4)
+            tile.lineWidth = 1.5
+            tile.stroke()
+            // Eyes (the colon) and the ")" mouth, from the app icon's geometry.
+            for cy in [6.6, 11.4] {
+                NSBezierPath(ovalIn: NSRect(x: 5.0, y: cy - 1.25, width: 2.5, height: 2.5)).fill()
+            }
+            let mouth = NSBezierPath()
+            mouth.appendArc(withCenter: NSPoint(x: 7.6, y: 9), radius: 5.0, startAngle: -58, endAngle: 58)
+            mouth.lineWidth = 1.6
+            mouth.lineCapStyle = .round
+            mouth.stroke()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+}
