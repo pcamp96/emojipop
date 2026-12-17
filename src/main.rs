@@ -17,6 +17,7 @@ mod settings;
 mod settings_ui;
 mod shortcuts_ui;
 mod tray;
+mod update;
 
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering;

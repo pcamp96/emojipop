@@ -1,7 +1,7 @@
 //! Notification-area icon and its menu.
 
 use crate::{hook, settings};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::System::Registry::*;
@@ -16,10 +16,21 @@ pub const CLASS: PCWSTR = w!("EmojiPopTray");
 const ID_ENABLED: usize = 1;
 const ID_SETTINGS: usize = 2;
 const ID_QUIT: usize = 3;
+const ID_UPDATE: usize = 4;
+/// The update check found a newer version (posted by `update::check`).
+const WM_APP_UPDATE_FOUND: u32 = WM_APP + 32;
+/// The answer to the ask-once dialog: wparam 1 = yes.
+const WM_APP_UPDATE_ANSWER: u32 = WM_APP + 33;
+const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
+const TIMER_ASK: usize = 1;
+const TIMER_CHECK: usize = 2;
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("EmojiPop");
 
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static TRAY: AtomicIsize = AtomicIsize::new(0);
+/// The balloon on screen is the update one, so clicking it installs.
+static UPDATE_BALLOON: AtomicBool = AtomicBool::new(false);
 
 fn copy_wide(dst: &mut [u16], s: &str) {
     let max = dst.len() - 1;
@@ -54,6 +65,7 @@ fn add_icon(hwnd: HWND) {
 }
 
 fn welcome(hwnd: HWND) {
+    UPDATE_BALLOON.store(false, Ordering::Relaxed);
     let mut nid = icon_data(hwnd);
     nid.uFlags = NIF_INFO;
     nid.dwInfoFlags = NIIF_INFO;
@@ -64,6 +76,37 @@ fn welcome(hwnd: HWND) {
     );
     unsafe {
         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
+}
+
+fn update_balloon(hwnd: HWND, version: &str) {
+    UPDATE_BALLOON.store(true, Ordering::Relaxed);
+    let mut nid = icon_data(hwnd);
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_INFO;
+    copy_wide(&mut nid.szInfoTitle, "EmojiPop update");
+    copy_wide(&mut nid.szInfo, &format!("EmojiPop {version} is available. Click to update."));
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
+}
+
+fn tray_hwnd() -> HWND {
+    HWND(TRAY.load(Ordering::Relaxed) as *mut _)
+}
+
+/// The Settings checkbox. Turning it on checks right away if a day has passed.
+pub fn set_update_check(on: bool) {
+    settings::get().lock().unwrap().update_check = Some(on);
+    settings::save();
+    if on {
+        crate::update::check(tray_hwnd(), WM_APP_UPDATE_FOUND, false);
+    }
+}
+
+fn install_update() {
+    if let Some(v) = crate::update::AVAILABLE.lock().unwrap().clone() {
+        crate::update::install(v, startup_enabled());
     }
 }
 
@@ -106,6 +149,10 @@ fn show_menu(hwnd: HWND) {
     unsafe {
         let enabled = settings::get().lock().unwrap().enabled;
         let menu = CreatePopupMenu().unwrap();
+        if let Some(v) = crate::update::AVAILABLE.lock().unwrap().clone() {
+            let _ = AppendMenuW(menu, MF_STRING, ID_UPDATE, &HSTRING::from(format!("Update to {v}…")));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        }
         let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, w!("Settings…"));
         let _ = SetMenuDefaultItem(menu, ID_SETTINGS as u32, 0);
         let _ = AppendMenuW(menu, checked(enabled), ID_ENABLED, w!("Enabled"));
@@ -129,6 +176,7 @@ fn show_menu(hwnd: HWND) {
                 settings::save();
                 crate::settings_ui::notify_changed();
             }
+            ID_UPDATE => install_update(),
             ID_QUIT => {
                 let _ = DestroyWindow(hwnd);
             }
@@ -145,6 +193,42 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 show_menu(hwnd);
             } else if event == WM_LBUTTONUP {
                 crate::settings_ui::show();
+            } else if event == NIN_BALLOONUSERCLICK && UPDATE_BALLOON.swap(false, Ordering::Relaxed) {
+                install_update();
+            }
+            LRESULT(0)
+        }
+        WM_APP_UPDATE_FOUND => {
+            let found = crate::update::AVAILABLE.lock().unwrap().clone();
+            if let Some(v) = found {
+                let new = {
+                    let mut s = settings::get().lock().unwrap();
+                    let new = s.notified_version != v;
+                    s.notified_version = v.clone();
+                    new
+                };
+                if new {
+                    settings::save();
+                    update_balloon(hwnd, &v);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_APP_UPDATE_ANSWER => {
+            set_update_check(wp.0 == 1);
+            crate::settings_ui::notify_changed();
+            LRESULT(0)
+        }
+        WM_TIMER => {
+            if wp.0 == TIMER_ASK {
+                let _ = unsafe { KillTimer(Some(hwnd), TIMER_ASK) };
+                if settings::get().lock().unwrap().update_check.is_none() {
+                    crate::update::ask(hwnd, WM_APP_UPDATE_ANSWER);
+                }
+            } else if wp.0 == TIMER_CHECK {
+                // First tick a minute after launch, then every three hours; at most one request a day.
+                unsafe { SetTimer(Some(hwnd), TIMER_CHECK, 3 * 60 * 60 * 1000, None) };
+                crate::update::check(hwnd, WM_APP_UPDATE_FOUND, false);
             }
             LRESULT(0)
         }
@@ -196,7 +280,13 @@ pub fn create(hinst: HINSTANCE) -> bool {
             None,
         )
         .expect("create tray window");
+        TRAY.store(hwnd.0 as isize, Ordering::Relaxed);
         add_icon(hwnd);
+        if settings::get().lock().unwrap().update_check.is_none() {
+            SetTimer(Some(hwnd), TIMER_ASK, 8_000, None);
+        }
+        SetTimer(Some(hwnd), TIMER_CHECK, 60_000, None);
+        crate::update::cleanup();
         let first_run = {
             let mut s = settings::get().lock().unwrap();
             let first = !s.welcomed;

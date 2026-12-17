@@ -14,9 +14,11 @@ Type `:` and a few letters in any app on Windows or macOS, then pick an emoji fr
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord and x.com are skipped
   by default; add any app or website (`example.com`) in Settings.
 - Lives in the notification area on Windows and the menu bar on the Mac. Settings: on/off, skin tone, how many
-  letters before suggestions appear, start at sign-in, and the list of skipped apps and sites.
-- Native on both: Rust and Win32 on Windows (x64 and ARM64), Swift and AppKit on Apple Silicon Macs. Small, free,
-  open source, and it never connects to the internet.
+  letters before suggestions appear, start at sign-in, the list of skipped apps and sites, and an optional
+  once-a-day update check.
+- Native on both: Rust and Win32 on Windows (x64 and ARM64), Swift and AppKit on Apple Silicon Macs. Small, free
+  and open source. No telemetry and no account; the only thing it ever downloads is the update check, if you say
+  yes to it. See [Updates](#updates).
 
 **Website:** [emojipop.campanale.me](https://emojipop.campanale.me)
 
@@ -64,6 +66,20 @@ Pasting puts your snippet or image on the clipboard for a moment, then puts back
 keeps it out of clipboard history). Your shortcuts also work in apps and sites that EmojiPop otherwise skips,
 like Slack; turn that off with **Use my shortcuts in skipped apps and sites**.
 
+## Updates
+
+EmojiPop asks once whether it may check for updates. If you say yes, it fetches
+[emojipop.campanale.me/version.json](https://emojipop.campanale.me/version.json) once a day and does nothing
+else: the request carries no version, no ID and no cookies, and nothing about you or what you type is sent. When
+a newer version is out, **Update to 0.x.y…** appears at the top of the menu and you get one notification for it.
+
+- **Windows:** EmojiPop downloads the installer from the GitHub release, checks that it's signed by Patrick
+  Campanale, and runs it; your settings stay. If anything fails, it opens the release page instead.
+- **Mac:** EmojiPop opens the new `EmojiPop.dmg` from the GitHub release in your browser.
+
+Turn it on or off any time with **Check for updates once a day** in Settings. If you say no, EmojiPop never
+connects to the internet. The details are in [design/update-check.md](design/update-check.md).
+
 ## Windows command line
 
 | | |
@@ -90,12 +106,13 @@ The Mac version's internals are described in [macos/README.md](macos/README.md#h
 | Shortcode search and skin tones | [src/data.rs](src/data.rs) |
 | Your shortcuts: settings, paste with clipboard restore, image decoding (WIC) | [src/settings.rs](src/settings.rs), [src/clipboard.rs](src/clipboard.rs), [src/image.rs](src/image.rs) |
 | Your shortcuts window and Add/Edit dialog | [src/shortcuts_ui.rs](src/shortcuts_ui.rs) |
+| Update check: WinHTTP request, version compare, signed installer download | [src/update.rs](src/update.rs) |
 | Installer (Inno Setup) | [installer/emojipop.iss](installer/emojipop.iss) |
 
 The replacement sends one backspace per typed character (the colon plus the query), then the emoji as
 Unicode key events. Our own injected keys carry a marker so the hook ignores them.
 
-EmojiPop never connects to the internet.
+EmojiPop connects to the internet only for the update check, and only if you turned it on.
 
 ## Limits on Windows
 

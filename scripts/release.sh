@@ -60,4 +60,6 @@ MSYS2_ARG_CONV_EXCL="*" "$iscc" -Q "/DAppVersion=$version" /DSIGN "/Ssigntool=ja
 for f in dist/EmojiPop.exe dist/EmojiPop-arm64.exe dist/EmojiPop-Setup.exe; do
   powershell -NoProfile -Command "\$s = Get-AuthenticodeSignature '$f'; \"$f \$(\$s.Status): \$(\$s.SignerCertificate.Subject)\"; if (\$s.Status -ne 'Valid') { exit 1 }"
 done
-echo "Built and signed EmojiPop $version"
+# The update check reads this file; it goes live with the push that goes out with the GitHub release.
+printf '{"version":"%s"}\n' "$version" > docs/version.json
+echo "Built and signed EmojiPop $version (docs/version.json updated)"

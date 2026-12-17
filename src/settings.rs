@@ -27,6 +27,12 @@ pub struct Settings {
     pub custom: Vec<Custom>,
     /// Offer the user's own shortcuts in skipped apps and sites.
     pub custom_in_skipped: bool,
+    /// Check for updates once a day: `None` until the user has been asked.
+    pub update_check: Option<bool>,
+    /// Unix seconds of the last update check attempt.
+    pub last_update_check: u64,
+    /// Newest version the user was already notified about.
+    pub notified_version: String,
 }
 
 /// One of "your shortcuts": a name plus exactly one of emoji, text or image.
@@ -122,6 +128,9 @@ impl Default for Settings {
             usage: HashMap::new(),
             custom: Vec::new(),
             custom_in_skipped: true,
+            update_check: None,
+            last_update_check: 0,
+            notified_version: String::new(),
         }
     }
 }
@@ -282,6 +291,20 @@ mod tests {
         assert!(s.excluded.iter().any(|e| e == "x.com"));
         assert!(s.custom.is_empty());
         assert!(s.custom_in_skipped);
+        assert_eq!(s.update_check, None);
+        assert_eq!(s.last_update_check, 0);
+    }
+
+    #[test]
+    fn update_fields_round_trip() {
+        let s: Settings =
+            serde_json::from_str(r#"{"update_check":true,"last_update_check":1766000000,"notified_version":"0.4.2"}"#)
+                .unwrap();
+        assert_eq!(s.update_check, Some(true));
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!((back.update_check, back.last_update_check, back.notified_version.as_str()), (Some(true), 1766000000, "0.4.2"));
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(json.contains(r#""update_check":null"#));
     }
 
     #[test]

@@ -28,6 +28,7 @@ const ID_LINK: i32 = 112;
 const ID_RESTORE: i32 = 113;
 const ID_SHORTCUTS: i32 = 114;
 const ID_SHORTCUTS_SUMMARY: i32 = 115;
+const ID_UPDATES: i32 = 116;
 const ID_APP_MENU: usize = 1000;
 
 /// Posted to the settings window when something outside it changed a setting.
@@ -124,6 +125,7 @@ fn sync() {
     let st = settings::get().lock().unwrap().clone();
     send(item(ID_ENABLED), BM_SETCHECK, if st.enabled { 1 } else { 0 }, 0);
     send(item(ID_STARTUP), BM_SETCHECK, if tray::startup_enabled() { 1 } else { 0 }, 0);
+    send(item(ID_UPDATES), BM_SETCHECK, if st.update_check == Some(true) { 1 } else { 0 }, 0);
     send(item(ID_TONE), CB_SETCURSEL, st.skin_tone.min(5) as usize, 0);
     send(item(ID_MIN), CB_SETCURSEL, (st.min_chars.clamp(1, 3) - 1) as usize, 0);
     let summary = if st.custom.is_empty() {
@@ -288,8 +290,9 @@ fn build(hwnd: HWND) {
 
         // General
         control(hwnd, w!("BUTTON"), "General", group, none, -1, 16, 72, W - 32, 150);
-        control(hwnd, w!("BUTTON"), "Enabled", bs | WS_GROUP, none, ID_ENABLED, 32, 96, 200, 22);
-        control(hwnd, w!("BUTTON"), "Start with Windows", bs, none, ID_STARTUP, 32, 122, 200, 22);
+        control(hwnd, w!("BUTTON"), "Enabled", bs | WS_GROUP, none, ID_ENABLED, 32, 96, 170, 22);
+        control(hwnd, w!("BUTTON"), "Start with Windows", bs, none, ID_STARTUP, 32, 122, 170, 22);
+        control(hwnd, w!("BUTTON"), "Check for updates once a day", bs, none, ID_UPDATES, 210, 96, 220, 22);
         control(hwnd, w!("STATIC"), "Skin tone", WINDOW_STYLE(0), none, -1, 32, 156, 160, 20);
         let tone = control(hwnd, w!("COMBOBOX"), "", combo, none, ID_TONE, 210, 152, 220, 200);
         for t in TONES {
@@ -393,6 +396,9 @@ fn on_command(id: i32, code: u32) {
         }
         ID_STARTUP if code == BN_CLICKED => {
             tray::set_startup(send(item(ID_STARTUP), BM_GETCHECK, 0, 0) == 1);
+        }
+        ID_UPDATES if code == BN_CLICKED => {
+            tray::set_update_check(send(item(ID_UPDATES), BM_GETCHECK, 0, 0) == 1);
         }
         ID_TONE if code == CBN_SELCHANGE => {
             let i = send(item(ID_TONE), CB_GETCURSEL, 0, 0);
