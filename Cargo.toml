@@ -2,6 +2,9 @@
 name = "emojipop"
 version = "0.1.0"
 edition = "2024"
+description = "Type :shortcode: anywhere on Windows and pick an emoji from a popup at the cursor"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/pcamp96/emojipop"
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }

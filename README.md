@@ -7,7 +7,11 @@ Type `:` and a few letters anywhere in Windows, then pick an emoji from a popup 
 - A colon right after a letter or digit never triggers, so `12:30` and `http://` are left alone.
 - Emoji you use often move up the list. Tray menu: on/off, skin tone, start with Windows, quit.
 
-One 780 KB exe, no installer, no runtime. Settings live in `%APPDATA%\EmojiPop\settings.json`.
+## Install
+
+Download `EmojiPop.exe` from [Releases](https://github.com/pcamp96/emojipop/releases), put it somewhere permanent
+(for example `%LOCALAPPDATA%\Programs\EmojiPop`) and run it. It's a single signed 780 KB exe with no installer
+and no runtime; turn on **Start with Windows** from the tray icon. Settings live in `%APPDATA%\EmojiPop\settings.json`.
 
 ## How it works
 
@@ -39,6 +43,10 @@ scripts/release.sh                 # tests, builds, signs dist/EmojiPop.exe with
 
 `release.sh` needs `az login`, [jsign](https://ebourg.github.io/jsign/) and
 `scripts/signing.local.env` (copy `signing.example.env`). `scripts/make_icon.py` redraws the icon.
+
+## License
+
+EmojiPop is free software under the [GNU General Public License v3.0 or later](LICENSE).
 
 ## Credits
 
