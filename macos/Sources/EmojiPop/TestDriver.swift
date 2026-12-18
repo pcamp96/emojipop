@@ -464,6 +464,7 @@ enum TestDriver {
             "caretSource": Caret.lastSource.value,
             "secureInput": IsSecureEventInputEnabled(),
             "settingsVisible": SettingsWindow.isVisible,
+            "dockIcon": NSApp.activationPolicy() == .regular,
             "onboardingVisible": Onboarding.isVisible,
         ]
         if Popup.shared.isShown {

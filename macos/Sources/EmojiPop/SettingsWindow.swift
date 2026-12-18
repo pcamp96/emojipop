@@ -378,8 +378,14 @@ enum SettingsWindow {
             w.contentMinSize = NSSize(width: 540, height: 480)
             w.center()
             w.setFrameAutosaveName("EmojiPopSettings")
+            // While Settings is open, EmojiPop gets a Dock icon; closing Settings removes it.
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+                NSApp.setActivationPolicy(.accessory)
+            }
             window = w
         }
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
