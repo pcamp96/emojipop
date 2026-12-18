@@ -98,6 +98,14 @@ enum TestDriver {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { respond(id, state()) }
         case "menu":
             respond(id, ["items": AppController.status?.describe() ?? []])
+        case "mainMenuKey":
+            // Sends a ⌘-key to EmojiPop's own main menu, in process (never to the frontmost app).
+            let k = cmd["key"] as? String ?? ""
+            let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                      windowNumber: 0, context: nil,
+                                      characters: k, charactersIgnoringModifiers: k, isARepeat: false, keyCode: 0)
+            let handled = ev.map { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false } ?? false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { var r = state(); r["handled"] = handled; respond(id, r) }
         case "menuToggleEnabled":
             AppController.status?.toggleEnabled()
             respond(id, state())

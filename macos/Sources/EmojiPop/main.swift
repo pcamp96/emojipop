@@ -52,7 +52,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit EmojiPop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        // EmojiPop lives in the menu bar, so ⌘Q closes the window in front (Settings, the emoji
+        // browser) instead of quitting. Quit stays in the menu bar menu and on the Dock icon.
+        let closeItem = appMenu.addItem(withTitle: "Close Window", action: #selector(closeFrontWindow(_:)), keyEquivalent: "q")
+        closeItem.target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit EmojiPop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         appItem.submenu = appMenu
         main.addItem(appItem)
         let editItem = NSMenuItem()
@@ -73,6 +78,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowItem.submenu = window
         main.addItem(windowItem)
         NSApp.mainMenu = main
+    }
+
+    @objc func closeFrontWindow(_ sender: Any?) {
+        let front = NSApp.keyWindow ?? NSApp.mainWindow
+            ?? NSApp.orderedWindows.first { $0.isVisible && $0.styleMask.contains(.titled) }
+        front?.performClose(sender)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

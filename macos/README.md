@@ -15,7 +15,7 @@ same shortcodes, search ranking, settings and skipped apps and sites.
   (`:partyparrot`). They always come first in the list.
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord, slack.com, discord.com,
   x.com and twitter.com are skipped by default; add any app or website in Settings.
-- Lives in the menu bar: **Settings…**, **Enabled** and **Quit EmojiPop**. While the Settings window is open, EmojiPop also shows in the Dock (and ⌘-Tab); closing Settings takes it out again.
+- Lives in the menu bar: **Settings…**, **Enabled** and **Quit EmojiPop**. While the Settings window is open, EmojiPop also shows in the Dock (and ⌘-Tab); closing Settings (or pressing ⌘Q) takes it out again. Quit from the menu bar menu or the Dock icon.
 - **Browse emoji** (menu bar menu): every emoji with its names, searchable, so you can find one by looking, copy
   it, give it your own name, or hide it from suggestions.
 - **Text expansion**: mark one of your shortcuts **Expand as soon as I type the name** and typing `kkem` (any name
