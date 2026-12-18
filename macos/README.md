@@ -144,6 +144,12 @@ permission only then; if you say no, the menu item is enough. Either one opens
 built from the version number, never taken from the file. Install it like the first time (drag to Applications
 and replace); your settings and permissions carry over.
 
+**Check for updates…** in the menu bar menu (or **Check now** next to the toggle in Settings › General) checks
+right away, whether daily checks are on, off or never answered, and never changes that setting. It makes the same
+single request, and it always answers in a small alert: a newer version (**Update now** opens its download,
+**Later** doesn't), "You're up to date", or "Couldn't check for updates". With daily checks on, it also counts as
+that day's check. If a daily check is already on its way, it waits for that one instead of asking twice.
+
 The answer and the check times are stored in `settings.json` as `update_check` (`null` until asked, then `true`
 or `false`), `last_update_check` (Unix seconds) and `notified_version`, the same fields as on Windows
 ([design/update-check.md](../design/update-check.md)).

@@ -19,7 +19,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         let browse = NSMenuItem(title: "Browse emoji…", action: #selector(showBrowser), keyEquivalent: "")
         let quit = NSMenuItem(title: "Quit EmojiPop", action: #selector(quit), keyEquivalent: "q")
-        for i in [updateItem, permissionItem, settings, browse, enabledItem, quit] { i.target = self }
+        let checkNow = NSMenuItem(title: "Check for updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        for i in [updateItem, permissionItem, settings, browse, enabledItem, checkNow, quit] { i.target = self }
         menu.addItem(updateItem)
         menu.addItem(updateSeparator)
         menu.addItem(permissionItem)
@@ -27,6 +28,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(browse)
         menu.addItem(enabledItem)
         menu.addItem(.separator())
+        menu.addItem(checkNow)
         menu.addItem(quit)
         menu.delegate = self
         item.menu = menu
@@ -45,6 +47,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc func openUpdate() { Updater.shared.openAvailable() }
+    @objc func checkForUpdates() { Updater.shared.checkNow() }
 
     /// Titles and states of the menu items, for tests.
     func describe() -> [[String: Any]] {

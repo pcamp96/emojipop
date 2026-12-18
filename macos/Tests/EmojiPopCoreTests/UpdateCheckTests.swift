@@ -71,3 +71,17 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertTrue(UpdateCheck.isDue(lastCheck: 1_766_000_000 + 999, now: 1_766_000_000)) // clock set back
     }
 }
+
+final class ManualCheckTests: XCTestCase {
+    let running = AppVersion("0.4.6")
+
+    func testResultMapping() {
+        XCTAssertEqual(ManualCheckResult.from(feed: AppVersion("0.4.7"), running: running), .found(AppVersion("0.4.7")!))
+        XCTAssertEqual(ManualCheckResult.from(feed: AppVersion("0.4.6"), running: running), .latest)
+        XCTAssertEqual(ManualCheckResult.from(feed: AppVersion("0.4.5"), running: running), .latest) // dev build ahead
+        XCTAssertEqual(ManualCheckResult.from(feed: nil, running: running), .failed)
+        // A failed feed is what parseFeed returns for bad files.
+        XCTAssertEqual(ManualCheckResult.from(feed: UpdateCheck.parseFeed(Data(#"{"version":"v0.5.0"}"#.utf8)), running: running), .failed)
+        XCTAssertEqual(ManualCheckResult.from(feed: AppVersion("0.10.0"), running: AppVersion("0.9.9")), .found(AppVersion("0.10.0")!))
+    }
+}

@@ -16,11 +16,18 @@ enum TestDriver {
     private static var savedClipboard: [[(NSPasteboard.PasteboardType, Data)]]?
 
     static func start() {
-        let center = CFNotificationCenterGetDistributedCenter()
-        CFNotificationCenterAddObserver(center, nil, { _, _, _, object, _ in
-            guard let s = object.map({ Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String }) else { return }
-            DispatchQueue.main.async { TestDriver.handle(s) }
-        }, command.rawValue as CFString, nil, .deliverImmediately)
+        // Listen on a thread of its own: the main run loop doesn't deliver distributed
+        // notifications while a modal alert is up, but the main queue still runs then.
+        let t = Thread {
+            let center = CFNotificationCenterGetDistributedCenter()
+            CFNotificationCenterAddObserver(center, nil, { _, _, _, object, _ in
+                guard let s = object.map({ Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String }) else { return }
+                DispatchQueue.main.async { TestDriver.handle(s) }
+            }, command.rawValue as CFString, nil, .deliverImmediately)
+            while true { RunLoop.current.run(mode: .default, before: .distantFuture) }
+        }
+        t.name = "EmojiPop.testdriver"
+        t.start()
         Log.info("test driver listening")
     }
 
@@ -360,6 +367,23 @@ enum TestDriver {
             }
             if !items.isEmpty { pb.writeObjects(items) }
             respond(id, ["restored": items.count, "types": (pb.pasteboardItems ?? []).map { $0.types.map(\.rawValue) }])
+        case "clearNotifications":
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+            respond(id, ["ok": true])
+        case "checkNow":
+            Updater.shared.checkNow()
+            respond(id, ["manualRunning": Updater.shared.manualRunning])
+        case "alert":
+            // The manual check's alert: texts and buttons, optional snapshot, optional click.
+            guard let a = UpdateAlert.current, let w = UpdateAlert.window else {
+                respond(id, ["open": false, "manualRunning": Updater.shared.manualRunning]); break
+            }
+            var r: [String: Any] = ["open": true, "title": a.title, "text": a.text, "buttons": a.buttons,
+                                    "key": w.isKeyWindow, "manualRunning": Updater.shared.manualRunning]
+            if let path = cmd["snapshot"] as? String, let v = w.contentView, let png = renderPNG(v) {
+                r["snapshot"] = (try? png.write(to: URL(fileURLWithPath: path))) != nil
+            }
+            respond(id, r)
         case "set":
             SettingsStore.shared.update { st in
                 if let v = cmd["skinTone"] as? Int { st.skinTone = v }

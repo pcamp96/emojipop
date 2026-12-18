@@ -236,13 +236,22 @@ struct SettingsView: View {
                     Text("\\ Backslash").tag("\\")
                     Text("` Backtick").tag("`")
                 }
-                Toggle("Check for updates once a day", isOn: Binding(
-                    get: { model.settings.updateCheck == true },
-                    set: { on in
-                        Updater.shared.setEnabled(on, checkNow: false)
-                        model.reload()
-                        if on { Updater.shared.checkIfDue() }
-                    }))
+                LabeledContent {
+                    HStack(spacing: 10) {
+                        Button("Check now") { Updater.shared.checkNow() }
+                        Toggle("Check for updates once a day", isOn: Binding(
+                            get: { model.settings.updateCheck == true },
+                            set: { on in
+                                Updater.shared.setEnabled(on, checkNow: false)
+                                model.reload()
+                                if on { Updater.shared.checkIfDue() }
+                            }))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                } label: {
+                    Text("Check for updates once a day")
+                }
                 Picker("Show suggestions after", selection: Binding(
                     get: { model.settings.clampedMinChars },
                     set: { v in model.set { $0.minChars = v } })) {

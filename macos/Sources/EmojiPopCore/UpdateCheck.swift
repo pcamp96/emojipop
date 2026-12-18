@@ -63,3 +63,21 @@ public enum UpdateCheck {
         URL(string: "https://github.com/pcamp96/emojipop/releases/tag/v\(v)")!
     }
 }
+
+/// What a manual "Check for updates…" tells the user.
+public enum ManualCheckResult: Equatable {
+    /// A newer version: "EmojiPop <version> is available".
+    case found(AppVersion)
+    /// Same or older (a development build): "You're up to date".
+    case latest
+    /// No network, an HTTP error or a bad file: "Couldn't check for updates".
+    case failed
+
+    /// `feed` is the version the file named, or nil when the check failed.
+    public static func from(feed: AppVersion?, running: AppVersion?) -> ManualCheckResult {
+        guard let feed else { return .failed }
+        if let running, feed > running { return .found(feed) }
+        if running == nil { return .found(feed) }
+        return .latest
+    }
+}

@@ -18,6 +18,10 @@ final class Updater: NSObject, UNUserNotificationCenterDelegate, URLSessionTaskD
     private(set) var available: AppVersion?
     private var timer: Timer?
     private var checking = false
+    /// The automatic check in flight, so a manual check can wait for it.
+    private var autoTask: Task<AppVersion?, Never>?
+    /// A manual check is running: another click does nothing.
+    private(set) var manualRunning = false
     /// When a notification was last clicked; the click also sends a "reopen", which shouldn't open Settings.
     private(set) var lastNotificationClick = Date.distantPast
 
@@ -79,12 +83,81 @@ final class Updater: NSObject, UNUserNotificationCenterDelegate, URLSessionTaskD
         // Recorded first, so a failing network is never retried more than once a day.
         SettingsStore.shared.update { $0.lastUpdateCheck = Int64(Date().timeIntervalSince1970) }
         let url = feedURL
+        let task = Task { await self.fetch(url) }
+        autoTask = task
         Task {
-            let found = await fetch(url)
+            let found = await task.value
             await MainActor.run {
                 self.checking = false
+                self.autoTask = nil
                 if let found { self.handle(found) }
             }
+        }
+    }
+
+    // MARK: Checking by hand
+
+    /// "Check for updates…": one request, whatever `update_check` says (it's never changed).
+    /// Always answers in an alert. Main thread.
+    func checkNow() {
+        // Running, or its answer still on screen: a second click does nothing (the open alert comes forward).
+        guard !manualRunning else { UpdateAlert.bringToFront(); return }
+        manualRunning = true
+        let s = SettingsStore.shared.value
+        // With daily checks on, this counts as the day's check.
+        if s.updateCheck == true { SettingsStore.shared.update { $0.lastUpdateCheck = Int64(Date().timeIntervalSince1970) } }
+        let running = autoTask
+        let url = feedURL
+        Task {
+            let found: AppVersion?
+            if let running {
+                // An automatic check is already on its way: wait for it (up to 20 s) instead of failing.
+                found = await Updater.waitFor(running, seconds: 20)
+            } else {
+                found = await self.fetch(url)
+            }
+            await MainActor.run {
+                self.answer(ManualCheckResult.from(feed: found, running: Updater.runningVersion))
+            }
+        }
+    }
+
+    private static func waitFor(_ task: Task<AppVersion?, Never>, seconds: Double) async -> AppVersion? {
+        await withTaskGroup(of: AppVersion??.self) { group in
+            group.addTask { .some(await task.value) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return .none
+            }
+            let first = await group.next() ?? .none
+            group.cancelAll()
+            return first ?? nil
+        }
+    }
+
+    /// The answer to a manual check, in an alert brought to the front. It isn't app-modal, so
+    /// the popup keeps working while it's open.
+    private func answer(_ result: ManualCheckResult) {
+        let running = Updater.runningVersion?.description ?? appVersion
+        switch result {
+        case .found(let v):
+            // The menu gets "Update to …", and no notification follows for this version.
+            if let r = Updater.runningVersion, v > r {
+                available = v
+                NotificationCenter.default.post(name: .updateAvailable, object: nil)
+            }
+            SettingsStore.shared.update { $0.notifiedVersion = v.description }
+            UpdateAlert.show(title: "EmojiPop \(v) is available", text: "You have \(running).",
+                             buttons: ["Update now", "Later"]) { button in
+                self.manualRunning = false
+                if button == 0 { Updater.openDownload(v) }
+            }
+        case .latest:
+            UpdateAlert.show(title: "You're up to date", text: "EmojiPop \(running) is the latest version.",
+                             buttons: ["OK"]) { _ in self.manualRunning = false }
+        case .failed:
+            UpdateAlert.show(title: "Couldn't check for updates", text: "Check your internet connection and try again.",
+                             buttons: ["OK"]) { _ in self.manualRunning = false }
         }
     }
 
@@ -131,7 +204,8 @@ final class Updater: NSObject, UNUserNotificationCenterDelegate, URLSessionTaskD
         Log.info("update available: \(v)")
         if SettingsStore.shared.value.notifiedVersion != v.description {
             SettingsStore.shared.update { $0.notifiedVersion = v.description }
-            notify(v)
+            // A manual check waiting on this one answers in its alert instead.
+            if !manualRunning { notify(v) }
         }
     }
 
@@ -247,4 +321,79 @@ enum UpdatePrompt {
     }
 
     static var isVisible: Bool { window?.isVisible ?? false }
+}
+
+
+/// A small alert-style window: icon, title, text, buttons (the first is the default; Esc or
+/// closing picks the last).
+enum UpdateAlert {
+    private(set) static var window: NSWindow?
+    private(set) static var current: (title: String, text: String, buttons: [String])?
+    private static var handler: ((Int) -> Void)?
+
+    static func show(title: String, text: String, buttons: [String], then: ((Int) -> Void)? = nil) {
+        if let open = current { close(picking: open.buttons.count - 1) }
+        current = (title, text, buttons)
+        handler = then
+        let view = VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(.headline)
+                    Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack {
+                Spacer()
+                ForEach(Array(buttons.enumerated()).reversed(), id: \.offset) { i, b in
+                    if i == 0 {
+                        Button(b) { close(picking: 0) }.keyboardShortcut(.defaultAction)
+                    } else {
+                        Button(b) { close(picking: i) }.keyboardShortcut(.cancelAction)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
+        w.title = ""
+        w.styleMask = [.titled, .closable]
+        w.isReleasedWhenClosed = false
+        w.level = .floating
+        w.center()
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+            // Closing the window counts as the last button (Later / OK).
+            if window === w { finish(picking: buttons.count - 1) }
+        }
+        window = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        NSAccessibility.post(element: w, notification: .announcementRequested,
+                             userInfo: [.announcement: "\(title). \(text)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    private static func finish(picking i: Int?) {
+        let h = handler
+        handler = nil
+        current = nil
+        window = nil
+        if let i { h?(i) }
+    }
+
+    /// Closes the alert as if `i` was clicked (nil: no action).
+    static func close(picking i: Int?) {
+        guard let w = window else { return }
+        finish(picking: i)
+        w.close()
+    }
+
+    static var isOpen: Bool { window?.isVisible ?? false }
+
+    static func bringToFront() {
+        guard let w = window else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+    }
 }
