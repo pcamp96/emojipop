@@ -28,6 +28,7 @@ const ID_RESTORE: i32 = 113;
 const ID_SHORTCUTS: i32 = 114;
 const ID_SHORTCUTS_SUMMARY: i32 = 115;
 const ID_UPDATES: i32 = 116;
+const ID_CHECK_NOW: i32 = 126;
 const ID_TRIGGER: i32 = 117;
 const ID_BROWSE: i32 = 118;
 const ID_TAGLINE: i32 = 119;
@@ -361,12 +362,13 @@ fn build(hwnd: HWND) {
         control(hwnd, w!("BUTTON"), "Enabled", bs | WS_GROUP, none, ID_ENABLED, 32, 96, 170, 22);
         control(hwnd, w!("BUTTON"), "Start with Windows", bs, none, ID_STARTUP, 32, 122, 170, 22);
         control(hwnd, w!("BUTTON"), "Check for updates once a day", bs, none, ID_UPDATES, 210, 96, 220, 22);
-        control(hwnd, w!("STATIC"), "Skin tone", WINDOW_STYLE(0), none, -1, 32, 158, 160, 20);
+        control(hwnd, w!("BUTTON"), "Check now", push, none, ID_CHECK_NOW, 210, 120, 90, 24);
+        control(hwnd, w!("STATIC"), "Skin tone", WINDOW_STYLE(0), none, -1, 32, 161, 160, 20);
         // A radio group of owner-drawn swatches; arrows move (and select) within it.
         for (i, name) in TONES.iter().enumerate() {
             let first = if i == 0 { WS_GROUP } else { WINDOW_STYLE(0) };
             let style = WINDOW_STYLE((BS_OWNERDRAW | BS_NOTIFY) as u32) | first;
-            control(hwnd, w!("BUTTON"), name, style, none, ID_SWATCH + i as i32, 210 + i as i32 * 37, 150, 34, 34);
+            control(hwnd, w!("BUTTON"), name, style, none, ID_SWATCH + i as i32, 210 + i as i32 * 37, 153, 34, 34);
         }
         control(hwnd, w!("STATIC"), "Show suggestions after", WINDOW_STYLE(0) | WS_GROUP, none, -1, 32, 200, 170, 20);
         let min = control(hwnd, w!("COMBOBOX"), "", combo, none, ID_MIN, 210, 196, 220, 200);
@@ -473,6 +475,7 @@ fn on_command(id: i32, code: u32) {
         ID_STARTUP if code == BN_CLICKED => {
             tray::set_startup(send(item(ID_STARTUP), BM_GETCHECK, 0, 0) == 1);
         }
+        ID_CHECK_NOW => tray::check_now(),
         ID_UPDATES if code == BN_CLICKED => {
             tray::set_update_check(send(item(ID_UPDATES), BM_GETCHECK, 0, 0) == 1);
         }

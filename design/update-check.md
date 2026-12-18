@@ -69,6 +69,26 @@ Settings › General gets a checkbox **Check for updates once a day** bound to `
   page in the browser instead.
 - **Mac** (menu item or notification click): open the DMG URL in the default browser.
 
+## Checking by hand (0.4.6)
+
+- **Check for updates…** in the menu (tray menu on Windows, menu bar menu on the Mac), just above Quit, and a
+  **Check now** button in Settings next to "Check for updates once a day" (Windows: General, right of
+  "Start with Windows"; Mac: next to the toggle).
+- Clicking it is permission for that one request: it works whether `update_check` is on, off or unanswered,
+  and never changes `update_check`. It fetches the same `version.json` the same way (no ID, no cookies).
+- If `update_check` is on, a manual check also counts as the day's check (`last_update_check = now`).
+  Otherwise `last_update_check` is left alone.
+- If an automatic check is already running, wait for it (up to 20 s) instead of failing. If that automatic
+  check finds a new version, it records `notified_version` but doesn't notify: the manual check's dialog answers.
+- It always answers, in a small dialog (Windows: a task dialog; Mac: an alert brought to the front):
+  - **Newer version:** title "EmojiPop <version> is available", text "You have <running>.", buttons
+    **Update now** (default; same action as the Update menu item) and **Later**. The menu gets the
+    **Update to <version>…** item as usual and `notified_version = version`, so no notification follows.
+  - **Up to date:** title "You're up to date", text "EmojiPop <running> is the latest version.", button **OK**.
+  - **Failed** (no network, HTTP error, bad file): title "Couldn't check for updates", text "Check your internet
+    connection and try again.", button **OK**.
+- While a manual check runs, a second click does nothing (no second dialog).
+
 ## Releasing
 
 `docs/version.json` holds the latest released version. Update it in the same push that goes out with the
@@ -82,3 +102,4 @@ GitHub release (the site and the release must go live together, as with the down
   (`0.10.0 > 0.9.9`).
 - Feed parsing: valid JSON with extra fields ok; missing or bad `version` → nothing; over 4 KB → nothing.
 - URLs built from a version.
+- Manual check result: newer / same / older (dev build) / failed feed map to Found / Latest / Latest / Failed.

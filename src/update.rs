@@ -26,6 +26,30 @@ const SIGNER: &str = "Patrick Campanale";
 /// Newer version found by the last check, for the tray menu.
 pub static AVAILABLE: Mutex<Option<String>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// A check by hand is running or its answer is on screen.
+static MANUAL: AtomicBool = AtomicBool::new(false);
+
+/// A check by hand is waiting or showing its answer, which then announces any new version itself.
+pub fn manual_running() -> bool {
+    MANUAL.load(Ordering::SeqCst)
+}
+
+/// What a check by hand found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Manual {
+    Found,
+    Latest,
+    Failed,
+}
+
+/// The answer for the version the feed named (`None` when the request or the file failed).
+pub fn manual_result(feed: Option<&str>) -> Manual {
+    match feed.and_then(parse_version) {
+        None => Manual::Failed,
+        Some(v) if v > running() => Manual::Found,
+        Some(_) => Manual::Latest,
+    }
+}
 
 pub type Version = (u32, u32, u32);
 
@@ -209,6 +233,95 @@ pub fn check(notify: HWND, msg: u32, force: bool) {
     });
 }
 
+/// A check the user asked for (menu or Settings). It's permission for this one request whatever
+/// `update_check` says, counts as the day's check when that's on, and always answers in a dialog.
+/// Posts `install_msg` to `notify` if the user chooses Update now.
+pub fn check_now(notify: HWND, install_msg: u32) {
+    if MANUAL.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let opted_in = {
+        let mut s = settings::get().lock().unwrap();
+        if s.update_check == Some(true) {
+            s.last_update_check = now();
+        }
+        s.update_check == Some(true)
+    };
+    if opted_in {
+        settings::save();
+    }
+    let hwnd = notify.0 as isize;
+    std::thread::spawn(move || {
+        // Wait for an automatic check (or a download) already running, up to 20 s.
+        let mut acquired = false;
+        for _ in 0..100 {
+            if !BUSY.swap(true, Ordering::SeqCst) {
+                acquired = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        let feed = get(&feed_url(), MAX_FEED, 15_000).and_then(|b| parse_feed(&b));
+        if acquired {
+            BUSY.store(false, Ordering::SeqCst);
+        }
+        let result = manual_result(feed.as_deref());
+        if result == Manual::Found {
+            let v = feed.unwrap_or_default();
+            *AVAILABLE.lock().unwrap() = Some(v.clone());
+            // The dialog is the announcement: no notification for this version afterwards.
+            settings::get().lock().unwrap().notified_version = v.clone();
+            settings::save();
+            if unsafe { answer_dialog(result, &v) } {
+                unsafe {
+                    let _ = PostMessageW(Some(HWND(hwnd as *mut _)), install_msg, WPARAM(0), LPARAM(0));
+                }
+            }
+        } else {
+            unsafe { answer_dialog(result, "") };
+        }
+        MANUAL.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Shows the answer to a check by hand. Returns true if the user chose Update now.
+unsafe fn answer_dialog(result: Manual, version: &str) -> bool {
+    let running = env!("CARGO_PKG_VERSION");
+    let (main, content) = match result {
+        Manual::Found => (format!("EmojiPop {version} is available"), format!("You have {running}.")),
+        Manual::Latest => ("You're up to date".to_owned(), format!("EmojiPop {running} is the latest version.")),
+        Manual::Failed => ("Couldn't check for updates".to_owned(), "Check your internet connection and try again.".to_owned()),
+    };
+    let (title, main, content) = (w("EmojiPop"), w(&main), w(&content));
+    let update = w("Update now");
+    let later = w("Later");
+    let buttons = [
+        TASKDIALOG_BUTTON { nButtonID: ID_YES, pszButtonText: PCWSTR(update.as_ptr()) },
+        TASKDIALOG_BUTTON { nButtonID: ID_NO, pszButtonText: PCWSTR(later.as_ptr()) },
+    ];
+    let hinst = unsafe { HINSTANCE(windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap_or_default().0) };
+    let mut cfg = TASKDIALOGCONFIG {
+        cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
+        hInstance: hinst,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        pszMainInstruction: PCWSTR(main.as_ptr()),
+        pszContent: PCWSTR(content.as_ptr()),
+        ..Default::default()
+    };
+    if result == Manual::Found {
+        cfg.cButtons = buttons.len() as u32;
+        cfg.pButtons = buttons.as_ptr();
+        cfg.nDefaultButton = ID_YES;
+    } else {
+        cfg.dwCommonButtons = TDCBF_OK_BUTTON;
+    }
+    cfg.Anonymous1.pszMainIcon = PCWSTR(1 as _);
+    cfg.pfCallback = Some(bring_to_front);
+    let mut pressed = 0;
+    unsafe { TaskDialogIndirect(&cfg, Some(&mut pressed), None, None) }.is_ok() && pressed == ID_YES
+}
+
 /// Whether `file` carries a valid Authenticode signature from Patrick Campanale.
 pub fn signed_by_us(file: &Path) -> bool {
     unsafe {
@@ -387,6 +500,17 @@ mod tests {
     fn urls() {
         assert_eq!(installer_url("0.4.2"), "https://github.com/pcamp96/emojipop/releases/download/v0.4.2/EmojiPop-Setup.exe");
         assert_eq!(release_page("0.4.2"), "https://github.com/pcamp96/emojipop/releases/tag/v0.4.2");
+    }
+
+    #[test]
+    fn manual_answers() {
+        let (a, b, c) = running();
+        assert_eq!(manual_result(Some(&format!("{}.{}.{}", a, b, c + 1))), Manual::Found);
+        assert_eq!(manual_result(Some(&format!("{}.0.0", a + 1))), Manual::Found);
+        assert_eq!(manual_result(Some(env!("CARGO_PKG_VERSION"))), Manual::Latest);
+        assert_eq!(manual_result(Some("0.0.1")), Manual::Latest); // a dev build newer than the release
+        assert_eq!(manual_result(None), Manual::Failed);
+        assert_eq!(manual_result(Some("v9.9.9")), Manual::Failed);
     }
 
     #[test]

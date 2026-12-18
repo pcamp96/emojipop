@@ -97,8 +97,12 @@ a newer version is out, **Update to 0.x.y…** appears at the top of the menu an
   Campanale, and runs it; your settings stay. If anything fails, it opens the release page instead.
 - **Mac:** EmojiPop opens the new `EmojiPop.dmg` from the GitHub release in your browser.
 
-Turn it on or off any time with **Check for updates once a day** in Settings. If you say no, EmojiPop never
-connects to the internet. The details are in [design/update-check.md](design/update-check.md).
+To check right now, choose **Check for updates…** in the menu or **Check now** in Settings. It always tells you
+what it found, and works even if the daily check is off; that one request is the only time EmojiPop goes online.
+
+Turn the daily check on or off any time with **Check for updates once a day** in Settings. If you say no and
+never check by hand, EmojiPop never connects to the internet. The details are in
+[design/update-check.md](design/update-check.md).
 
 ## Windows command line
 

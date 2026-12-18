@@ -18,10 +18,13 @@ const ID_SETTINGS: usize = 2;
 const ID_QUIT: usize = 3;
 const ID_UPDATE: usize = 4;
 const ID_BROWSE: usize = 5;
+const ID_CHECK: usize = 6;
 /// The update check found a newer version (posted by `update::check`).
 const WM_APP_UPDATE_FOUND: u32 = WM_APP + 32;
 /// The answer to the ask-once dialog: wparam 1 = yes.
 const WM_APP_UPDATE_ANSWER: u32 = WM_APP + 33;
+/// Update now, from the answer to a check by hand.
+const WM_APP_UPDATE_INSTALL: u32 = WM_APP + 34;
 const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 const TIMER_ASK: usize = 1;
 const TIMER_CHECK: usize = 2;
@@ -105,6 +108,11 @@ pub fn set_update_check(on: bool) {
     }
 }
 
+/// Check for updates… in the menu, and Check now in Settings.
+pub fn check_now() {
+    crate::update::check_now(tray_hwnd(), WM_APP_UPDATE_INSTALL);
+}
+
 fn install_update() {
     if let Some(v) = crate::update::AVAILABLE.lock().unwrap().clone() {
         crate::update::install(v, startup_enabled());
@@ -159,6 +167,7 @@ fn show_menu(hwnd: HWND) {
         let _ = AppendMenuW(menu, MF_STRING, ID_BROWSE, w!("Browse emoji…"));
         let _ = AppendMenuW(menu, checked(enabled), ID_ENABLED, w!("Enabled"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        let _ = AppendMenuW(menu, MF_STRING, ID_CHECK, w!("Check for updates…"));
         let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, w!("Quit EmojiPop"));
 
         let mut pt = POINT::default();
@@ -180,6 +189,7 @@ fn show_menu(hwnd: HWND) {
             }
             ID_UPDATE => install_update(),
             ID_BROWSE => crate::browser::show(),
+            ID_CHECK => check_now(),
             ID_QUIT => {
                 let _ = DestroyWindow(hwnd);
             }
@@ -212,9 +222,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 };
                 if new {
                     settings::save();
-                    update_balloon(hwnd, &v);
+                    // A check by hand waiting on this one answers in its own dialog instead.
+                    if !crate::update::manual_running() {
+                        update_balloon(hwnd, &v);
+                    }
                 }
             }
+            LRESULT(0)
+        }
+        WM_APP_UPDATE_INSTALL => {
+            install_update();
             LRESULT(0)
         }
         WM_APP_UPDATE_ANSWER => {

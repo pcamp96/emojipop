@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "emojipop"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "embed-resource",
  "serde",
