@@ -14,7 +14,8 @@ Type `:` and a few letters in any app on Windows or macOS, then pick an emoji fr
 - **Text expansion:** mark a shortcut to expand as soon as you type its name, no colon needed, like a text
   expander. Type `kkem` and get your email address.
 - **Browse emoji:** a window with every emoji and its names, searchable and grouped by category. Copy one, give
-  it your own name, or hide the ones you never want suggested. See [Browse and hide emoji](#browse-and-hide-emoji).
+  it your own name, hide the ones you never want suggested, or put your favorite at the top of the list. See
+  [Browse and hide emoji](#browse-and-hide-emoji).
 - Don't like the colon? Start suggestions with `;`, `\` or `` ` `` instead.
 - Stays out of apps and sites that already have a `:emoji:` picker. Slack, Discord and x.com are skipped
   by default; add any app or website (`example.com`) in Settings.
@@ -85,6 +86,12 @@ tags. Search by any word (`fire`, `party`), or pick a category. Select one to co
 (**Add a name…**), or **Hide from suggestions** so it never shows up in the popup again. Hidden emoji are
 listed under **Hidden** in the category menu; bring one back with **Show in suggestions**, or all of them with
 **Show all again**.
+
+**Suggest first** puts an emoji ahead of the others whenever what you type is the start of one of its names, while
+the rest stay in the list. Pick 😅 (`:sweat_smile:`) and choose **Suggest first**, and both `:swe` and `:sweat` list 😅
+before 😓 (`:sweat:` with the closing colon still inserts 😓). `:smile` isn't the start of `sweat_smile`, so 😄
+stays first there. These emoji get a small star in the browser and are listed under **Suggested first** in the
+category menu.
 
 ## Updates
 

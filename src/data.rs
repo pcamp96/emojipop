@@ -99,28 +99,43 @@ fn score(e: &Emoji, q: &str) -> i32 {
 
 /// Whether the user hid this emoji (`hidden` is sorted).
 pub fn is_hidden(e: &Emoji, hidden: &[String]) -> bool {
-    hidden.binary_search_by(|h| h.as_str().cmp(e.name())).is_ok()
+    in_list(e, hidden)
+}
+
+/// Whether this emoji's first alias is in a sorted list of names (hidden or preferred).
+pub fn in_list(e: &Emoji, list: &[String]) -> bool {
+    list.binary_search_by(|h| h.as_str().cmp(e.name())).is_ok()
 }
 
 /// Best matches for `query`, most relevant first. `usage` boosts emoji the user picks often.
-/// Hidden emoji are left out.
-pub fn search(db: &[Emoji], query: &str, usage: &HashMap<String, u32>, hidden: &[String], limit: usize) -> Vec<usize> {
+/// Hidden emoji are left out. Preferred emoji (`preferred` is sorted, like `hidden`) come first when
+/// the query starts one of their names (`swe` and `sweat` for sweat_smile, not `smile`); among them,
+/// the usual order.
+pub fn search(
+    db: &[Emoji],
+    query: &str,
+    usage: &HashMap<String, u32>,
+    hidden: &[String],
+    preferred: &[String],
+    limit: usize,
+) -> Vec<usize> {
     if query.is_empty() {
         return Vec::new();
     }
-    let mut hits: Vec<(i32, usize)> = db
+    let mut hits: Vec<(bool, i32, usize)> = db
         .iter()
         .enumerate()
         .filter_map(|(i, e)| {
             let s = if is_hidden(e, hidden) { 0 } else { score(e, query) };
             (s > 0).then(|| {
                 let used = usage.get(e.name()).copied().unwrap_or(0).min(40) as i32;
-                (s + used * 8, i)
+                let first = in_list(e, preferred) && e.aliases.iter().any(|a| a.starts_with(query));
+                (first, s + used * 8, i)
             })
         })
         .collect();
-    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    hits.into_iter().take(limit).map(|(_, i)| i).collect()
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    hits.into_iter().take(limit).map(|(_, _, i)| i).collect()
 }
 
 /// The user's own shortcuts matching `query`, best first; ties keep the user's order.
@@ -249,7 +264,7 @@ mod tests {
     use super::*;
 
     fn top(db: &[Emoji], q: &str) -> String {
-        let hits = search(db, q, &HashMap::new(), &[], 6);
+        let hits = search(db, q, &HashMap::new(), &[], &[], 6);
         db[hits[0]].name().to_owned()
     }
 
@@ -257,7 +272,7 @@ mod tests {
     fn hidden_left_out() {
         let db = load();
         let hidden = vec!["fire".to_owned()];
-        let hits = search(&db, "fir", &HashMap::new(), &hidden, 6);
+        let hits = search(&db, "fir", &HashMap::new(), &hidden, &[], 6);
         assert!(hits.iter().all(|&i| db[i].name() != "fire"));
         assert_eq!(db[hits[0]].name(), "fireworks");
         assert_eq!(exact_visible(&db, "fire", &hidden), None);
@@ -292,7 +307,7 @@ mod tests {
         assert_eq!(top(&db, "joy"), "joy");
         assert_eq!(top(&db, "tada"), "tada");
         assert_eq!(top(&db, "heart"), "heart");
-        assert!(search(&db, "zzzzqq", &HashMap::new(), &[], 6).is_empty());
+        assert!(search(&db, "zzzzqq", &HashMap::new(), &[], &[], 6).is_empty());
     }
 
     #[test]
@@ -300,7 +315,7 @@ mod tests {
         let db = load();
         let mut usage = HashMap::new();
         usage.insert("smiling_face_with_three_hearts".to_owned(), 40);
-        assert_eq!(db[search(&db, "smi", &usage, &[], 6)[0]].name(), "smiling_face_with_three_hearts");
+        assert_eq!(db[search(&db, "smi", &usage, &[], &[], 6)[0]].name(), "smiling_face_with_three_hearts");
     }
 
     #[test]

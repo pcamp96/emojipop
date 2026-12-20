@@ -1,5 +1,5 @@
 //! Browse emoji: every emoji EmojiPop knows, with its names, searchable, and where emoji can be
-//! hidden from suggestions (spec: design/emoji-browser.md).
+//! hidden from suggestions or suggested first (spec: design/emoji-browser.md).
 
 use crate::emojidraw::{color, rect};
 use crate::{data, settings};
@@ -30,6 +30,7 @@ const ID_ADDNAME: i32 = 311;
 const ID_STATUS: i32 = 312;
 const ID_FOOTER: i32 = 313;
 const ID_SHOWALL: i32 = 314;
+const ID_PREFER: i32 = 315;
 const TIMER_STATUS: usize = 1;
 const WM_APP_REFRESH: u32 = WM_APP + 50;
 
@@ -133,11 +134,21 @@ struct View {
     tone: u8,
     trigger: char,
     hidden: Vec<String>,
+    preferred: Vec<String>,
 }
 
 fn view() -> View {
     let s = settings::get().lock().unwrap();
-    View { tone: s.skin_tone, trigger: s.trigger_char(), hidden: s.hidden.clone() }
+    View { tone: s.skin_tone, trigger: s.trigger_char(), hidden: s.hidden.clone(), preferred: s.preferred.clone() }
+}
+
+/// Category menu: All, the gemoji categories, then these two.
+fn preferred_category() -> usize {
+    data::categories(crate::db()).len() + 1
+}
+
+fn hidden_category() -> usize {
+    preferred_category() + 1
 }
 
 // ---------------------------------------------------------------- model
@@ -159,6 +170,7 @@ fn refresh() {
     let keep = |i: &usize| match cat {
         0 => true,
         c if c <= cats.len() => db[*i].category == cats[c - 1],
+        c if c == cats.len() + 1 => data::in_list(&db[*i], &v.preferred),
         _ => data::is_hidden(&db[*i], &v.hidden),
     };
     let list: Vec<usize> = base.into_iter().filter(keep).collect();
@@ -378,8 +390,26 @@ fn toggle_hidden() {
         s.set_hidden(&name, hide);
     }
     settings::save();
-    // In the Hidden category the emoji leaves the list; elsewhere it just redraws faded.
-    if send(item(ID_CATEGORY), CB_GETCURSEL, 0, 0) as usize == data::categories(crate::db()).len() + 1 {
+    after_list_change();
+}
+
+fn toggle_preferred() {
+    let Some(i) = selected() else { return };
+    let name = crate::db()[i].name().to_owned();
+    {
+        let mut s = settings::get().lock().unwrap();
+        let on = !s.preferred.iter().any(|p| *p == name);
+        s.set_preferred(&name, on);
+    }
+    settings::save();
+    after_list_change();
+}
+
+/// After hiding or preferring: in the Hidden and Suggested first categories the emoji can leave the
+/// list; elsewhere it just redraws (faded, or with its star).
+fn after_list_change() {
+    let cat = send(item(ID_CATEGORY), CB_GETCURSEL, 0, 0) as usize;
+    if cat == hidden_category() || cat == preferred_category() {
         refresh();
     } else {
         update_details();
@@ -424,6 +454,8 @@ fn update_details() {
             set_text(item(ID_TAGS), &if e.tags.is_empty() { String::new() } else { e.tags.join(", ") });
             let hidden = data::is_hidden(e, &v.hidden);
             set_text(item(ID_HIDE), if hidden { "Show in suggestions" } else { "Hide from suggestions" });
+            let preferred = data::in_list(e, &v.preferred);
+            set_text(item(ID_PREFER), if preferred { "Don't suggest first" } else { "Suggest first" });
         }
         None => {
             for id in [ID_DESC, ID_NAMES, ID_TAGS] {
@@ -432,7 +464,7 @@ fn update_details() {
         }
     }
     unsafe {
-        for id in [ID_COPY, ID_HIDE, ID_ADDNAME] {
+        for id in [ID_COPY, ID_PREFER, ID_HIDE, ID_ADDNAME] {
             let _ = EnableWindow(item(id), sel.is_some());
         }
         let _ = InvalidateRect(Some(item(ID_BIG)), None, false);
@@ -474,10 +506,13 @@ fn paint_grid(hwnd: HWND) {
                     c.t.FillRectangle(&rect(0.0, 0.0, r.right as f32, r.bottom as f32), &b);
                 }
                 if s.list.is_empty() {
-                    let msg = if query.trim().is_empty() {
-                        "No hidden emoji.".to_owned()
-                    } else {
+                    let cat = send(item(ID_CATEGORY), CB_GETCURSEL, 0, 0) as usize;
+                    let msg = if !query.trim().is_empty() {
                         format!("No emoji match “{}”.", query.trim())
+                    } else if cat == preferred_category() {
+                        "No emoji are suggested first.".to_owned()
+                    } else {
+                        "No hidden emoji.".to_owned()
                     };
                     c.text(&msg, rect(px(16) as f32, px(16) as f32, r.right as f32, px(48) as f32), px(14) as f32, color(muted, 1.0));
                     return;
@@ -514,6 +549,11 @@ fn paint_grid(hwnd: HWND) {
                                     }
                                 }
                                 c.emoji(&data::with_skin_tone(e, v.tone), rect(x, top, x + cell, top + cell), cell * 0.6);
+                                if data::in_list(e, &v.preferred) {
+                                    // A small gold star: suggested first.
+                                    let (sx, sy) = (x + cell - px(15) as f32, top + cell - px(17) as f32);
+                                    c.text("★", rect(sx, sy, sx + px(14) as f32, sy + px(16) as f32), px(11) as f32, color(0x0000B4FF, 1.0));
+                                }
                                 if data::is_hidden(e, &v.hidden) {
                                     // Faded, with a small "not suggested" mark.
                                     let fade = rect(x + 4.0, top + 4.0, x + cell - 4.0, top + cell - 4.0);
@@ -748,6 +788,7 @@ fn build(hwnd: HWND) {
         let combo = control(hwnd, w!("COMBOBOX"), "", WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_VSCROLL | WS_TABSTOP, none, ID_CATEGORY);
         let mut items = vec!["All".to_owned()];
         items.extend(data::categories(crate::db()).into_iter().map(str::to_owned));
+        items.push("Suggested first".to_owned());
         items.push("Hidden".to_owned());
         for t in items {
             let w: Vec<u16> = t.encode_utf16().chain([0]).collect();
@@ -761,6 +802,7 @@ fn build(hwnd: HWND) {
         control(hwnd, w!("STATIC"), "", WINDOW_STYLE(0), none, ID_NAMES);
         control(hwnd, w!("STATIC"), "", WINDOW_STYLE(0), none, ID_TAGS);
         control(hwnd, w!("BUTTON"), "Copy emoji", push, none, ID_COPY);
+        control(hwnd, w!("BUTTON"), "Suggest first", push, none, ID_PREFER);
         control(hwnd, w!("BUTTON"), "Hide from suggestions", push, none, ID_HIDE);
         control(hwnd, w!("BUTTON"), "Add a name…", push, none, ID_ADDNAME);
         control(hwnd, w!("STATIC"), "", WINDOW_STYLE(0), none, ID_STATUS);
@@ -828,6 +870,8 @@ fn place(w: i32, h: i32) {
     y += px(48);
     mv(ID_COPY, px0, y, pane, px(30));
     y += px(36);
+    mv(ID_PREFER, px0, y, pane, px(30));
+    y += px(36);
     mv(ID_HIDE, px0, y, pane, px(30));
     y += px(36);
     mv(ID_ADDNAME, px0, y, pane, px(30));
@@ -868,6 +912,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 ID_CATEGORY if code == CBN_SELCHANGE => refresh(),
                 ID_COPY => copy_selected(),
                 ID_HIDE => toggle_hidden(),
+                ID_PREFER => toggle_preferred(),
                 ID_ADDNAME => {
                     if let Some(i) = selected() {
                         crate::shortcuts_ui::add_emoji(hwnd, &glyph(i));
@@ -937,7 +982,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-/// Something outside the window changed (skin tone, trigger, hidden list): redraw.
+/// Something outside the window changed (skin tone, trigger, hidden or preferred list): redraw.
 pub fn notify_changed() {
     if let Some(h) = hwnd() {
         unsafe {

@@ -36,6 +36,10 @@ pub struct Settings {
     /// First aliases of built-in emoji the user hid from suggestions, sorted and unique.
     #[serde(deserialize_with = "sorted_unique")]
     pub hidden: Vec<String>,
+    /// First aliases of built-in emoji suggested first: when what you type starts one of their names,
+    /// they come before the other matches. Sorted and unique; never also in `hidden`.
+    #[serde(deserialize_with = "sorted_unique")]
+    pub preferred: Vec<String>,
     /// The character that starts (and, typed again, completes) a shortcode: one of `TRIGGERS`.
     #[serde(deserialize_with = "valid_trigger")]
     pub trigger: String,
@@ -62,15 +66,40 @@ impl Settings {
         self.trigger.chars().next().filter(|c| TRIGGERS.iter().any(|(t, _)| t == c)).unwrap_or(':')
     }
 
-    /// Hides or shows a built-in emoji by its first alias, keeping the list sorted.
+    /// Hides or shows a built-in emoji by its first alias, keeping the list sorted. Hiding an emoji
+    /// stops suggesting it first.
     pub fn set_hidden(&mut self, name: &str, hide: bool) {
-        match (self.hidden.binary_search_by(|h| h.as_str().cmp(name)), hide) {
-            (Err(i), true) => self.hidden.insert(i, name.to_owned()),
-            (Ok(i), false) => {
-                self.hidden.remove(i);
-            }
-            _ => {}
+        set_in(&mut self.hidden, name, hide);
+        if hide {
+            set_in(&mut self.preferred, name, false);
         }
+    }
+
+    /// Suggests a built-in emoji first, or stops, keeping the list sorted. Suggesting a hidden emoji
+    /// first shows it again.
+    pub fn set_preferred(&mut self, name: &str, on: bool) {
+        set_in(&mut self.preferred, name, on);
+        if on {
+            set_in(&mut self.hidden, name, false);
+        }
+    }
+
+    /// After loading a file: an emoji in both lists stays hidden.
+    fn tidy(mut self) -> Self {
+        let hidden = &self.hidden;
+        self.preferred.retain(|p| hidden.binary_search(p).is_err());
+        self
+    }
+}
+
+/// Adds or removes `name` in a sorted, unique list.
+fn set_in(list: &mut Vec<String>, name: &str, on: bool) {
+    match (list.binary_search_by(|h| h.as_str().cmp(name)), on) {
+        (Err(i), true) => list.insert(i, name.to_owned()),
+        (Ok(i), false) => {
+            list.remove(i);
+        }
+        _ => {}
     }
 }
 
@@ -173,6 +202,7 @@ impl Default for Settings {
             last_update_check: 0,
             notified_version: String::new(),
             hidden: Vec::new(),
+            preferred: Vec::new(),
             trigger: ":".into(),
         }
     }
@@ -280,7 +310,8 @@ pub fn get() -> &'static Mutex<Settings> {
     S.get_or_init(|| {
         let loaded = path()
             .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| serde_json::from_str(&s).ok())
+            .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
+            .map(Settings::tidy)
             .unwrap_or_default();
         Mutex::new(loaded)
     })
@@ -385,6 +416,27 @@ mod tests {
         assert_eq!(s.hidden, ["fire", "joy"]);
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.hidden, ["fire", "joy"]);
+    }
+
+    #[test]
+    fn preferred_list() {
+        let s: Settings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(s.preferred.is_empty());
+        // Sorted, unique, and an emoji in both lists stays hidden.
+        let s: Settings = serde_json::from_str::<Settings>(r#"{"preferred":["b","a","b","joy"],"hidden":["joy"]}"#).unwrap().tidy();
+        assert_eq!(s.preferred, ["a", "b"]);
+        assert_eq!(s.hidden, ["joy"]);
+        let mut s = Settings::default();
+        s.set_preferred("sweat_smile", true);
+        s.set_preferred("joy", true);
+        s.set_preferred("joy", true);
+        assert_eq!(s.preferred, ["joy", "sweat_smile"]);
+        s.set_hidden("joy", true);
+        assert_eq!(s.preferred, ["sweat_smile"]);
+        s.set_preferred("joy", true);
+        assert!(s.hidden.is_empty());
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.preferred, ["joy", "sweat_smile"]);
     }
 
     #[test]

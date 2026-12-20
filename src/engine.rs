@@ -100,6 +100,8 @@ pub struct Ctx<'a> {
     pub builtin: bool,
     /// First aliases of the emoji the user hid, sorted.
     pub hidden: &'a [String],
+    /// First aliases of the emoji suggested first, sorted.
+    pub preferred: &'a [String],
     /// The character that starts and completes a shortcode (`:` by default).
     pub trigger: char,
 }
@@ -133,7 +135,7 @@ impl Engine {
             let custom = data::search_custom(ctx.custom, &self.query, ctx.usage, MAX_ROWS);
             self.matches.extend(custom.into_iter().map(Hit::Custom));
             if ctx.builtin && self.matches.len() < MAX_ROWS {
-                let rest = data::search(ctx.db, &self.query, ctx.usage, ctx.hidden, MAX_ROWS - self.matches.len());
+                let rest = data::search(ctx.db, &self.query, ctx.usage, ctx.hidden, ctx.preferred, MAX_ROWS - self.matches.len());
                 self.matches.extend(rest.into_iter().map(Hit::Emoji));
             }
         }
@@ -298,7 +300,7 @@ mod tests {
     }
 
     fn ctx(usage: &HashMap<String, u32>) -> Ctx<'_> {
-        Ctx { db: db(), usage, skin_tone: 0, min_query: 2, custom: &[], builtin: true, hidden: &[], trigger: ':' }
+        Ctx { db: db(), usage, skin_tone: 0, min_query: 2, custom: &[], builtin: true, hidden: &[], preferred: &[], trigger: ':' }
     }
 
     fn typ(e: &mut Engine, s: &str) -> Option<Commit> {
@@ -518,6 +520,30 @@ mod tests {
         let mut e = Engine::default();
         assert_eq!(typ_ctx(&mut e, ":kkem", &ctx), None);
         assert!(e.visible());
+    }
+
+    #[test]
+    fn preferred_emoji_first() {
+        let usage = HashMap::new();
+        let names = |q: &str, ctx: &Ctx| -> Vec<String> {
+            let mut e = Engine::default();
+            typ_ctx(&mut e, q, ctx);
+            e.matches
+                .iter()
+                .filter_map(|h| if let Hit::Emoji(i) = h { Some(db()[*i].name().to_owned()) } else { None })
+                .collect()
+        };
+        // Without a preference, 😓 :sweat: beats 😅 :sweat_smile:.
+        assert_eq!(names(":swe", &ctx(&usage))[0], "sweat");
+        let preferred = vec!["sweat_smile".to_owned()];
+        let ctx = Ctx { preferred: &preferred, ..ctx(&usage) };
+        assert_eq!(names(":swe", &ctx)[..2], ["sweat_smile", "sweat"]);
+        assert_eq!(names(":sweat", &ctx)[..2], ["sweat_smile", "sweat"]);
+        // A later word of the name doesn't count: :smile still puts 😄 first.
+        assert_eq!(names(":smile", &ctx)[0], "smile");
+        // :sweat: still inserts 😓.
+        let mut e = Engine::default();
+        assert_eq!(typ_ctx(&mut e, ":sweat:", &ctx).unwrap().insert, Insert::Type("😓".into()));
     }
 
     #[test]

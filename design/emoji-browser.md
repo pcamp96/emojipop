@@ -65,6 +65,23 @@ find one by looking, and can hide emoji they never want suggested.
 - Usage counts are kept.
 - Changes save immediately and take effect in the popup right away.
 
+### Suggested first (macOS 0.4.9; Windows in its next release)
+
+For people who want one emoji ahead of another without hiding the other (😅 before 😓).
+
+- Details pane: **Suggest first** / **Don't suggest first**, between Copy emoji and Hide from suggestions.
+- `settings.json` gets `"preferred": []`, the same form as `hidden` (first alias, sorted, unique). Older files load
+  with an empty list. An emoji can't be in both: suggesting a hidden emoji first unhides it, hiding a preferred one
+  drops the preference, and a file that has one in both lists loads it as hidden only.
+- Ranking: a preferred emoji comes before every emoji that isn't preferred **when the query is the start of one of
+  its shortcodes** (exact or prefix match of any alias). Among preferred emoji, and among the rest, the usual order
+  (score plus usage). Matches only by a later word of a name, a tag or the description don't count, so preferring
+  😅 `sweat_smile` moves it ahead for `swe` and `sweat` but not for `smile`.
+- `:name:` with the closing colon is unchanged: it inserts the emoji with exactly that name.
+- Your own shortcuts still come before all built-in emoji.
+- Grid: preferred emoji get a small gold star at the bottom right. Category menu: **Suggested first**, just before
+  **Hidden**. Empty: "No emoji are suggested first."
+
 ## Tests
 
 - Settings: old file loads with `hidden` empty; round trip.
@@ -72,6 +89,9 @@ find one by looking, and can hide emoji they never want suggested.
   hidden emoji still resolves.
 - Browser search: `fir` → fire first; `tears` finds joy; `:joy:` with colons works; `zzzq` → nothing; category filter.
 - Hide/unhide keeps the list sorted and unique.
+- Suggested first: old file loads with `preferred` empty; sorted and unique; hide and prefer exclude each other;
+  with `sweat_smile` preferred, `swe` and `sweat` list it before `sweat`, `smile` still starts with 😄, and `:sweat:`
+  still inserts 😓.
 
 # Also in 0.4.5
 

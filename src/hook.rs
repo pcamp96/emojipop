@@ -151,6 +151,7 @@ fn with_engine<R>(f: impl FnOnce(&mut Engine, &Ctx) -> R) -> R {
             // In a skipped app or site only the user's own shortcuts are offered.
             builtin: !crate::context::BLOCKED.load(Ordering::Relaxed),
             hidden: &s.hidden,
+            preferred: &s.preferred,
             trigger: s.trigger_char(),
         };
         ENGINE.with_borrow_mut(|e| {
