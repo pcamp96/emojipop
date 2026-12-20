@@ -65,7 +65,7 @@ find one by looking, and can hide emoji they never want suggested.
 - Usage counts are kept.
 - Changes save immediately and take effect in the popup right away.
 
-### Suggested first (macOS 0.4.9; Windows in its next release)
+### Suggested first (0.4.9)
 
 For people who want one emoji ahead of another without hiding the other (😅 before 😓).
 

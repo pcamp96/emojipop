@@ -1,0 +1,104 @@
+name: Release Windows
+
+# Builds, tests and signs the Windows release in CI, the same way scripts/release.sh does on a PC, and
+# attaches EmojiPop.exe, EmojiPop-arm64.exe and EmojiPop-Setup.exe to an existing GitHub release.
+#
+# Signing uses Azure Trusted Signing. Before running, put a fresh access token in the
+# AZURE_SIGNING_TOKEN secret (it lasts about an hour) and delete it afterwards:
+#   az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv \
+#     | gh secret set AZURE_SIGNING_TOKEN
+#   gh workflow run release-windows.yml -f tag=v0.4.9
+#   gh secret delete AZURE_SIGNING_TOKEN
+# AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT and AZURE_SIGNING_PROFILE are repository secrets with
+# the values from scripts/signing.local.env.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the Windows files to (it must exist), e.g. v0.4.9"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe-${{ matrix.arch }}
+          path: target/release/emojipop.exe
+
+  release:
+    needs: build
+    runs-on: windows-latest
+    env:
+      JSIGN_URL: https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar
+      JSIGN_SHA256: 6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5
+      AZURE_SIGNING_TOKEN: ${{ secrets.AZURE_SIGNING_TOKEN }}
+      AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Check the version matches the tag
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          [[ "v$version" == "${{ inputs.tag }}" ]] || { echo "Cargo.toml is $version, tag is ${{ inputs.tag }}" >&2; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          gh release view "${{ inputs.tag }}" > /dev/null
+
+      - name: Tools (Inno Setup, jsign)
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [[ -x "$iscc" ]] || choco install innosetup -y --no-progress
+          [[ -x "$iscc" ]] || { echo "Inno Setup 6 not found" >&2; exit 1; }
+          curl -sSfL -o "$RUNNER_TEMP/jsign.jar" "$JSIGN_URL"
+          echo "$JSIGN_SHA256  $RUNNER_TEMP/jsign.jar" | sha256sum -c -
+          [[ -n "$AZURE_SIGNING_TOKEN" ]] || { echo "Set the AZURE_SIGNING_TOKEN secret first (see the top of this file)" >&2; exit 1; }
+
+      - name: Sign, build the installer, verify
+        run: |
+          mkdir -p dist
+          cp artifacts/exe-x64/emojipop.exe dist/EmojiPop.exe
+          cp artifacts/exe-arm64/emojipop.exe dist/EmojiPop-arm64.exe
+          jar="$RUNNER_TEMP/jsign.jar"
+          jar_win="$(cygpath -w "$jar")"
+          sign_args="--storetype TRUSTEDSIGNING --keystore $AZURE_SIGNING_ENDPOINT --storepass $AZURE_SIGNING_TOKEN --alias $AZURE_SIGNING_ACCOUNT/$AZURE_SIGNING_PROFILE --tsaurl http://timestamp.acs.microsoft.com/ --tsmode RFC3161 --name EmojiPop --replace"
+          # shellcheck disable=SC2086
+          java -jar "$jar" $sign_args dist/EmojiPop.exe dist/EmojiPop-arm64.exe
+          # Inno Setup signs the installer and its uninstaller with this command ($f is the file).
+          MSYS2_ARG_CONV_EXCL="*" "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" -Q "/DAppVersion=$VERSION" /DSIGN "/Ssigntool=java -jar \$q$jar_win\$q $sign_args \$f" installer/emojipop.iss
+          for f in dist/EmojiPop.exe dist/EmojiPop-arm64.exe dist/EmojiPop-Setup.exe; do
+            powershell -NoProfile -Command "\$s = Get-AuthenticodeSignature '$f'; \"$f \$(\$s.Status): \$(\$s.SignerCertificate.Subject)\"; if (\$s.Status -ne 'Valid') { exit 1 }"
+            powershell -NoProfile -Command "(Get-Item '$f').VersionInfo.ProductVersion"
+          done
+
+      - name: Attach to the release
+        run: gh release upload "${{ inputs.tag }}" dist/EmojiPop.exe dist/EmojiPop-arm64.exe dist/EmojiPop-Setup.exe --clobber
