@@ -3,14 +3,15 @@ name: Release Windows
 # Builds, tests and signs the Windows release in CI, the same way scripts/release.sh does on a PC, and
 # attaches EmojiPop.exe, EmojiPop-arm64.exe and EmojiPop-Setup.exe to an existing GitHub release.
 #
-# Signing uses Azure Trusted Signing. Before running, put a fresh access token in the
-# AZURE_SIGNING_TOKEN secret (it lasts about an hour) and delete it afterwards:
-#   az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv \
-#     | gh secret set AZURE_SIGNING_TOKEN
 #   gh workflow run release-windows.yml -f tag=v0.4.9
-#   gh secret delete AZURE_SIGNING_TOKEN
-# AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT and AZURE_SIGNING_PROFILE are repository secrets with
-# the values from scripts/signing.local.env.
+#
+# Signing uses Azure Trusted Signing with no stored password: the release job runs in the `release`
+# environment (only main may use it), and Azure trusts GitHub's OIDC token for exactly that environment
+# (app registration "emojipop-github-signing", federated credential
+# repo:pcamp96/emojipop:environment:release). Its only role is Artifact Signing Certificate Profile Signer
+# on the patrick-personal certificate profile. Secrets: AZURE_CLIENT_ID and AZURE_TENANT_ID for the login,
+# and AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT and AZURE_SIGNING_PROFILE with the values from
+# scripts/signing.local.env. upload=false builds and signs without touching the release.
 
 on:
   workflow_dispatch:
@@ -18,6 +19,10 @@ on:
       tag:
         description: "Release tag to attach the Windows files to (it must exist), e.g. v0.4.9"
         required: true
+      upload:
+        description: "Attach the signed files to the release"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -47,10 +52,13 @@ jobs:
   release:
     needs: build
     runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
     env:
       JSIGN_URL: https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar
       JSIGN_SHA256: 6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5
-      AZURE_SIGNING_TOKEN: ${{ secrets.AZURE_SIGNING_TOKEN }}
       AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
       AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
       AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
@@ -81,7 +89,20 @@ jobs:
           [[ -x "$iscc" ]] || { echo "Inno Setup 6 not found" >&2; exit 1; }
           curl -sSfL -o "$RUNNER_TEMP/jsign.jar" "$JSIGN_URL"
           echo "$JSIGN_SHA256  $RUNNER_TEMP/jsign.jar" | sha256sum -c -
-          [[ -n "$AZURE_SIGNING_TOKEN" ]] || { echo "Set the AZURE_SIGNING_TOKEN secret first (see the top of this file)" >&2; exit 1; }
+
+      - name: Sign in to Azure (OIDC, no stored password)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Signing token
+        run: |
+          token="$(az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv)"
+          [[ -n "$token" ]] || { echo "No signing token" >&2; exit 1; }
+          echo "::add-mask::$token"
+          echo "AZURE_SIGNING_TOKEN=$token" >> "$GITHUB_ENV"
 
       - name: Sign, build the installer, verify
         run: |
@@ -101,4 +122,5 @@ jobs:
           done
 
       - name: Attach to the release
+        if: inputs.upload
         run: gh release upload "${{ inputs.tag }}" dist/EmojiPop.exe dist/EmojiPop-arm64.exe dist/EmojiPop-Setup.exe --clobber
