@@ -67,7 +67,8 @@ Settings › General gets a checkbox **Check for updates once a day** bound to `
   `/SILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=<startup or empty, matching the current Start-with-Windows
   setting>`. The installer closes the running copy and starts the new one. If anything fails, open the release
   page in the browser instead.
-- **Mac** (menu item or notification click): open the DMG URL in the default browser.
+- **Mac** (menu item or notification click): update in place (see below). Before 0.5.0: open the DMG URL in the
+  default browser, which is still the fallback.
 
 ## Checking by hand (0.4.6)
 
@@ -88,6 +89,30 @@ Settings › General gets a checkbox **Check for updates once a day** bound to `
   - **Failed** (no network, HTTP error, bad file): title "Couldn't check for updates", text "Check your internet
     connection and try again.", button **OK**.
 - While a manual check runs, a second click does nothing (no second dialog).
+
+## In-app update on the Mac (0.5.0)
+
+Windows already updated in place (the installer above). The Mac now does too, so nobody has to download the DMG again.
+
+- **Who can:** the running copy's bundle path is an `.app` that isn't under `/Volumes/` (the disk image) or
+  `/AppTranslocation/` (a quarantined, read-only copy), and both the bundle and its folder are writable. Otherwise:
+  open the DMG URL in the browser, as before.
+- **Window:** "Updating EmojiPop to <version>", a progress bar, a status line (Downloading… / Installing… /
+  Restarting…) and **Cancel** (only while downloading). Not closable otherwise. Starting the update again while it
+  runs brings the window forward.
+- **Download:** the DMG URL built from the version, HTTPS only (redirects too), same headers as the check
+  (`User-Agent: EmojiPop`, no cookies, no cache), refused over 100 MB, into a scratch folder on the app's volume.
+- **Install:** `hdiutil attach -nobrowse -readonly -noautoopen -mountrandom <scratch>`, `ditto` the app out,
+  detach. Then verify the copy with `SecStaticCodeCheckValidity` (all architectures, strict, nested code) against
+  `anchor apple generic and identifier "me.campanale.EmojiPop" and certificate 1[field.1.2.840.113635.100.6.2.6]
+  exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] =
+  "7YRDJ7AV9J" and notarized`, and check its `CFBundleShortVersionString` is the announced version. Then
+  `FileManager.replaceItemAt` swaps it in.
+- **Restart:** a small `/bin/sh` waits for this process to exit, then `open`s the app; this copy quits. (Opening
+  the new one first would hand over to the old one: single instance.)
+- **Failure:** alert "Couldn't update EmojiPop", the reason plus "You can download EmojiPop <version> instead.",
+  buttons **Download** (opens the DMG URL) and **Cancel**. Nothing is replaced unless every check passed. The
+  scratch folder is always removed.
 
 ## Releasing
 

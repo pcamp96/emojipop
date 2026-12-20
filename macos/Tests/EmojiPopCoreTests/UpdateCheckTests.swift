@@ -85,3 +85,33 @@ final class ManualCheckTests: XCTestCase {
         XCTAssertEqual(ManualCheckResult.from(feed: AppVersion("0.10.0"), running: AppVersion("0.9.9")), .found(AppVersion("0.10.0")!))
     }
 }
+
+final class SelfUpdatePlanTests: XCTestCase {
+    func testPathAllowsUpdate() {
+        XCTAssertTrue(SelfUpdatePlan.pathAllowsUpdate("/Applications/EmojiPop.app"))
+        XCTAssertTrue(SelfUpdatePlan.pathAllowsUpdate("/Users/me/Applications/EmojiPop.app/"))
+        XCTAssertFalse(SelfUpdatePlan.pathAllowsUpdate("/Volumes/EmojiPop 0.4.9/EmojiPop.app"))
+        XCTAssertFalse(SelfUpdatePlan.pathAllowsUpdate("/private/var/folders/x/y/T/AppTranslocation/ABC/d/EmojiPop.app"))
+        XCTAssertFalse(SelfUpdatePlan.pathAllowsUpdate("/Applications/EmojiPop.app/Contents/MacOS/EmojiPop"))
+        XCTAssertFalse(SelfUpdatePlan.pathAllowsUpdate("EmojiPop.app"))
+    }
+
+    func testRequirementNamesTeamAndNotarization() {
+        let r = SelfUpdatePlan.codeRequirement(bundleID: "me.campanale.EmojiPop")
+        XCTAssertTrue(r.contains(#"identifier "me.campanale.EmojiPop""#))
+        XCTAssertTrue(r.contains(#"leaf[subject.OU] = "7YRDJ7AV9J""#))
+        XCTAssertTrue(r.hasSuffix("and notarized"))
+    }
+
+    func testMountPointFromAttachPlist() {
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0"><dict><key>system-entities</key><array>
+          <dict><key>content-hint</key><string>GUID_partition_scheme</string></dict>
+          <dict><key>content-hint</key><string>Apple_HFS</string><key>mount-point</key><string>/private/tmp/x/dmg.Ab12</string></dict>
+        </array></dict></plist>
+        """
+        XCTAssertEqual(SelfUpdatePlan.mountPoint(fromAttachPlist: Data(plist.utf8)), "/private/tmp/x/dmg.Ab12")
+        XCTAssertNil(SelfUpdatePlan.mountPoint(fromAttachPlist: Data("nope".utf8)))
+    }
+}

@@ -81,3 +81,37 @@ public enum ManualCheckResult: Equatable {
         return .latest
     }
 }
+
+/// In-app update on the Mac (design/update-check.md › In-app update): the parts that don't touch the system.
+public enum SelfUpdatePlan {
+    /// Patrick Campanale's Apple Developer team.
+    public static let teamID = "7YRDJ7AV9J"
+    /// Nothing EmojiPop ships comes close; anything bigger is refused before it's written to disk.
+    public static let maxDownloadBytes: Int64 = 100 * 1024 * 1024
+
+    /// What the downloaded app must satisfy: EmojiPop, signed with Patrick's Developer ID certificate
+    /// (issued by Apple), and notarized by Apple.
+    public static func codeRequirement(bundleID: String) -> String {
+        "anchor apple generic and identifier \"\(bundleID)\""
+            + " and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+            + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+            + " and certificate leaf[subject.OU] = \"\(teamID)\""
+            + " and notarized"
+    }
+
+    /// Whether a copy at `path` can update itself in place, judging by the path alone (the app also checks
+    /// it can write there). Not from a disk image, not from a translocated (quarantined, read-only) copy.
+    public static func pathAllowsUpdate(_ path: String) -> Bool {
+        let p = path.hasSuffix("/") ? String(path.dropLast()) : path
+        guard p.hasSuffix(".app"), p.hasPrefix("/") else { return false }
+        if p.contains("/AppTranslocation/") || p.hasPrefix("/Volumes/") { return false }
+        return true
+    }
+
+    /// The mount point in `hdiutil attach -plist` output.
+    public static func mountPoint(fromAttachPlist data: Data) -> String? {
+        guard let obj = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let entities = obj["system-entities"] as? [[String: Any]] else { return nil }
+        return entities.compactMap { $0["mount-point"] as? String }.first
+    }
+}

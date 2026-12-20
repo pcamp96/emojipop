@@ -1,6 +1,6 @@
 [package]
 name = "emojipop"
-version = "0.4.9"
+version = "0.5.0"
 edition = "2024"
 description = "Type :shortcode: anywhere on Windows and pick an emoji, snippet or image from a popup at the cursor"
 license = "GPL-3.0-or-later"

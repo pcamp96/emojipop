@@ -150,7 +150,7 @@ final class Updater: NSObject, UNUserNotificationCenterDelegate, URLSessionTaskD
             UpdateAlert.show(title: "EmojiPop \(v) is available", text: "You have \(running).",
                              buttons: ["Update now", "Later"]) { button in
                 self.manualRunning = false
-                if button == 0 { Updater.openDownload(v) }
+                if button == 0 { SelfUpdate.start(v) }
             }
         case .latest:
             UpdateAlert.show(title: "You're up to date", text: "EmojiPop \(running) is the latest version.",
@@ -233,18 +233,19 @@ final class Updater: NSObject, UNUserNotificationCenterDelegate, URLSessionTaskD
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         DispatchQueue.main.async { self.lastNotificationClick = Date() }
         if let s = response.notification.request.content.userInfo["version"] as? String, let v = AppVersion(s) {
-            DispatchQueue.main.async { Updater.openDownload(v) }
+            DispatchQueue.main.async { SelfUpdate.start(v) }
         }
         completionHandler()
     }
 
-    /// Opens the DMG for `v` in the default browser. The URL is built from the version only.
+    /// Opens the DMG for `v` in the default browser: the fallback when EmojiPop can't update itself
+    /// (SelfUpdate). The URL is built from the version only.
     static func openDownload(_ v: AppVersion) {
         NSWorkspace.shared.open(UpdateCheck.dmgURL(v))
     }
 
     func openAvailable() {
-        if let v = available { Updater.openDownload(v) }
+        if let v = available { SelfUpdate.start(v) }
     }
 }
 

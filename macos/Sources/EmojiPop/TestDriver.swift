@@ -247,6 +247,16 @@ enum TestDriver {
             updateState(id)
         case "updateState":
             updateState(id)
+        case "selfUpdate":
+            // {"cmd":"selfUpdate","version":"0.5.0","dmg":"http://127.0.0.1:8765/EmojiPop.dmg"}
+            if let d = (cmd["dmg"] as? String).flatMap(URL.init(string:)) { SelfUpdate.dmgURLOverride = d }
+            if let v = (cmd["version"] as? String).flatMap(AppVersion.init) { SelfUpdate.start(v) }
+            respond(id, selfUpdateState())
+        case "selfUpdateState":
+            respond(id, selfUpdateState())
+        case "selfUpdateCancel":
+            SelfUpdate.cancel()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { respond(id, selfUpdateState()) }
         case "updateCheckNow":
             Updater.shared.checkIfDue()
             DispatchQueue.main.asyncAfter(deadline: .now() + (cmd["wait"] as? Double ?? 2)) { updateState(id) }
@@ -439,6 +449,20 @@ enum TestDriver {
             "preferred": SettingsStore.shared.value.preferred,
             "firstResponder": String(describing: type(of: b.window.firstResponder ?? b.window)),
             "sheet": b.window.attachedSheet != nil,
+        ]
+    }
+
+    static func selfUpdateState() -> [String: Any] {
+        [
+            "running": SelfUpdate.isRunning,
+            "canUpdateInPlace": SelfUpdate.canUpdateInPlace,
+            "windowOpen": SelfUpdate.window?.isVisible ?? false,
+            "status": SelfUpdate.model.status,
+            "fraction": SelfUpdate.model.fraction.map { $0 as Any } ?? NSNull(),
+            "lastError": SelfUpdate.lastError,
+            "alert": UpdateAlert.current.map { ["title": $0.title, "text": $0.text] as Any } ?? NSNull(),
+            "version": appVersion,
+            "bundle": Bundle.main.bundlePath,
         ]
     }
 

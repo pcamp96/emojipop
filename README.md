@@ -104,10 +104,14 @@ a newer version is out, **Update to 0.x.y…** appears at the top of the menu an
 
 - **Windows:** EmojiPop downloads the installer from the GitHub release, checks that it's signed by Patrick
   Campanale, and runs it; your settings stay. If anything fails, it opens the release page instead.
-- **Mac:** EmojiPop opens the new `EmojiPop.dmg` from the GitHub release in your browser.
+- **Mac** (0.5.0 and later): EmojiPop downloads the new `EmojiPop.dmg` from the GitHub release, checks that the
+  app inside is signed by Patrick Campanale and notarized by Apple, puts it in place of the old one and restarts.
+  Your settings and permissions stay. If it can't (for example, it's running from the disk image), or anything
+  fails, it opens the download in your browser instead.
 
 To check right now, choose **Check for updates…** in the menu or **Check now** in Settings. It always tells you
-what it found, and works even if the daily check is off; that one request is the only time EmojiPop goes online.
+what it found, and works even if the daily check is off. That request, and the download when you choose to
+update, are the only times EmojiPop goes online.
 
 Turn the daily check on or off any time with **Check for updates once a day** in Settings. If you say no and
 never check by hand, EmojiPop never connects to the internet. The details are in

@@ -143,14 +143,25 @@ a timer every few hours):
 
 If the file names a newer version, **Update to 0.4.2…** appears at the top of the menu bar menu, and you get one
 notification per version ("EmojiPop 0.4.2 is available. Click to update."). macOS asks for notification
-permission only then; if you say no, the menu item is enough. Either one opens
-`https://github.com/pcamp96/emojipop/releases/download/v<version>/EmojiPop.dmg` in your browser. The link is
-built from the version number, never taken from the file. Install it like the first time (drag to Applications
-and replace); your settings and permissions carry over.
+permission only then; if you say no, the menu item is enough. Either one updates EmojiPop in place (0.5.0 and
+later):
+
+- It downloads `https://github.com/pcamp96/emojipop/releases/download/v<version>/EmojiPop.dmg` (the link is built
+  from the version number, never taken from the file; HTTPS only, at most 100 MB) in a small window with a
+  progress bar and **Cancel**.
+- It opens the disk image out of sight, copies `EmojiPop.app` out, and checks it before touching anything: it must
+  be EmojiPop (`me.campanale.EmojiPop`), signed with Patrick Campanale's Developer ID (team `7YRDJ7AV9J`),
+  notarized by Apple, and the version that was announced.
+- It replaces the running copy where it is, quits and starts the new one. Settings, your shortcuts and the
+  Accessibility and Input Monitoring permissions carry over (macOS ties them to the signature, which stays the
+  same).
+- When this copy can't replace itself (running from the disk image or from a translocated copy, or a folder you
+  can't write to) it opens the DMG link in your browser instead, as before. If any step fails, an alert says why
+  and offers **Download**, which does the same.
 
 **Check for updates…** in the menu bar menu (or **Check now** next to the toggle in Settings › General) checks
 right away, whether daily checks are on, off or never answered, and never changes that setting. It makes the same
-single request, and it always answers in a small alert: a newer version (**Update now** opens its download,
+single request, and it always answers in a small alert: a newer version (**Update now** updates as above,
 **Later** doesn't), "You're up to date", or "Couldn't check for updates". With daily checks on, it also counts as
 that day's check. If a daily check is already on its way, it waits for that one instead of asking twice.
 
