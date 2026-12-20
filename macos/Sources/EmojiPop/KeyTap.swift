@@ -132,7 +132,7 @@ final class KeyTap {
         let s = SettingsStore.shared.value
         let ctx = Ctx(db: EmojiDB.all, usage: s.usage, skinTone: s.clampedSkinTone, minQuery: s.clampedMinChars,
                       custom: SettingsStore.shared.availableCustom(s.custom), builtins: builtins,
-                      hidden: Set(s.hidden), trigger: s.triggerChar)
+                      hidden: Set(s.hidden), preferred: Set(s.preferred), trigger: s.triggerChar)
         let r = f(&engine, ctx)
         publish(ctx)
         return r

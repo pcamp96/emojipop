@@ -1,5 +1,5 @@
 // Browse emoji: every emoji EmojiPop knows with its names, searchable, and a way to
-// hide emoji from suggestions (design/emoji-browser.md).
+// hide emoji from suggestions or suggest them first (design/emoji-browser.md).
 
 import AppKit
 import EmojiPopCore
@@ -27,6 +27,7 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
     NSSearchFieldDelegate, NSWindowDelegate {
     static let allTitle = "All"
     static let hiddenTitle = "Hidden"
+    static let preferredTitle = "Suggested first"
 
     let window: NSWindow
     let searchField = NSSearchField()
@@ -43,6 +44,7 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
     let tagsLabel = NSTextField(wrappingLabelWithString: "")
     let copyButton = NSButton(title: "Copy emoji", target: nil, action: nil)
     let hideButton = NSButton(title: "Hide from suggestions", target: nil, action: nil)
+    let preferButton = NSButton(title: "Suggest first", target: nil, action: nil)
     let addNameButton = NSButton(title: "Add a name…", target: nil, action: nil)
     let copiedLabel = NSTextField(labelWithString: "Copied")
     private var detailsStack = NSStackView()
@@ -91,9 +93,10 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
         searchField.sendsSearchStringImmediately = true
         searchField.setAccessibilityLabel("Search emoji")
 
-        categoryPopup.addItems(withTitles: [BrowserController.allTitle] + categories + [BrowserController.hiddenTitle])
+        categoryPopup.addItems(withTitles: [BrowserController.allTitle] + categories
+            + [BrowserController.preferredTitle, BrowserController.hiddenTitle])
         categoryPopup.menu?.insertItem(.separator(), at: 1)
-        categoryPopup.menu?.insertItem(.separator(), at: categoryPopup.numberOfItems - 1)
+        categoryPopup.menu?.insertItem(.separator(), at: categoryPopup.numberOfItems - 2)
         categoryPopup.target = self
         categoryPopup.action = #selector(categoryChanged)
         categoryPopup.setAccessibilityLabel("Category")
@@ -150,20 +153,21 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
         copiedLabel.textColor = .secondaryLabelColor
         copiedLabel.alignment = .center
         copiedLabel.isHidden = true
-        for (b, sel) in [(copyButton, #selector(copySelected)), (hideButton, #selector(toggleHidden)), (addNameButton, #selector(addName))] {
+        for (b, sel) in [(copyButton, #selector(copySelected)), (hideButton, #selector(toggleHidden)),
+                       (preferButton, #selector(togglePreferred)), (addNameButton, #selector(addName))] {
             b.target = self
             b.action = sel
             b.bezelStyle = .rounded
             b.controlSize = .large
         }
         copyButton.keyEquivalent = "\r"
-        detailsStack = NSStackView(views: [bigEmoji, descriptionLabel, namesLabel, tagsLabel, copyButton, copiedLabel, hideButton, addNameButton])
+        detailsStack = NSStackView(views: [bigEmoji, descriptionLabel, namesLabel, tagsLabel, copyButton, copiedLabel, preferButton, hideButton, addNameButton])
         detailsStack.orientation = .vertical
         detailsStack.alignment = .centerX
         detailsStack.spacing = 8
         detailsStack.setCustomSpacing(14, after: tagsLabel)
         detailsStack.setCustomSpacing(2, after: copyButton)
-        for v in [copyButton, hideButton, addNameButton] { v.widthAnchor.constraint(equalToConstant: 190).isActive = true }
+        for v in [copyButton, preferButton, hideButton, addNameButton] { v.widthAnchor.constraint(equalToConstant: 190).isActive = true }
         for v in [descriptionLabel, namesLabel, tagsLabel] { v.preferredMaxLayoutWidth = 190 }
 
         // Footer.
@@ -219,16 +223,19 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
     var query: String { searchField.stringValue }
     var category: String { categoryPopup.titleOfSelectedItem ?? BrowserController.allTitle }
     private var hiddenSet: Set<String> { Set(settings.hidden) }
+    private var preferredSet: Set<String> { Set(settings.preferred) }
     private var trigger: Character { settings.triggerChar }
 
     func reload() {
         let db = EmojiDB.all
         let hidden = hiddenSet
+        let preferred = preferredSet
         let q = query.trimmingCharacters(in: .whitespaces)
         func inCategory(_ i: Int) -> Bool {
             switch category {
             case BrowserController.allTitle: return true
             case BrowserController.hiddenTitle: return hidden.contains(db[i].name)
+            case BrowserController.preferredTitle: return preferred.contains(db[i].name)
             default: return db[i].category == category
             }
         }
@@ -249,7 +256,8 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
         let n = NumberFormatter.localizedString(from: NSNumber(value: total), number: .decimal)
         countLabel.stringValue = searching ? (total == 1 ? "1 result" : "\(n) results") : "\(n) emoji"
         emptyLabel.isHidden = total > 0
-        emptyLabel.stringValue = searching ? "No emoji match “\(q)”." : "No hidden emoji."
+        emptyLabel.stringValue = searching ? "No emoji match “\(q)”."
+            : category == BrowserController.preferredTitle ? "No emoji are suggested first." : "No hidden emoji."
         collection.reloadData()
         // The first cell is selected when results change.
         if total > 0 {
@@ -266,10 +274,10 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
 
     private func settingsChanged() {
         let new = SettingsStore.shared.value
-        let changed = new.hidden != settings.hidden || new.skinTone != settings.skinTone || new.trigger != settings.trigger
+        let changed = new.hidden != settings.hidden || new.preferred != settings.preferred || new.skinTone != settings.skinTone || new.trigger != settings.trigger
         settings = new
         guard changed else { return }
-        if category == BrowserController.hiddenTitle {
+        if category == BrowserController.hiddenTitle || category == BrowserController.preferredTitle {
             let keep = selected
             reload()
             if let keep, let p = indexPath(of: keep) { select(p) }
@@ -296,11 +304,12 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
 
     func glyph(_ i: Int) -> String { EmojiData.withSkinTone(EmojiDB.all[i], settings.clampedSkinTone) }
     func isHidden(_ i: Int) -> Bool { hiddenSet.contains(EmojiDB.all[i].name) }
+    func isPreferred(_ i: Int) -> Bool { preferredSet.contains(EmojiDB.all[i].name) }
     func label(_ name: String) -> String { "\(trigger)\(name)\(trigger)" }
 
     private func updateDetails() {
         let has = selected != nil
-        for v in [copyButton, hideButton, addNameButton] { v.isEnabled = has }
+        for v in [copyButton, preferButton, hideButton, addNameButton] { v.isEnabled = has }
         guard let i = selected else {
             bigEmoji.stringValue = ""
             descriptionLabel.stringValue = ""
@@ -327,6 +336,8 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
         tagsLabel.stringValue = e.tags.joined(separator: ", ")
         tagsLabel.isHidden = e.tags.isEmpty
         hideButton.title = isHidden(i) ? "Show in suggestions" : "Hide from suggestions"
+        preferButton.title = isPreferred(i) ? "Don't suggest first" : "Suggest first"
+        preferButton.toolTip = "When what you type is the start of one of its names, it comes before the other matches."
     }
 
     private func updateFooter() {
@@ -356,6 +367,13 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
         let name = EmojiDB.all[i].name
         let hide = !isHidden(i)
         SettingsStore.shared.update { $0.setHidden(name, hide) }
+    }
+
+    @objc func togglePreferred() {
+        guard let i = selected else { return }
+        let name = EmojiDB.all[i].name
+        let on = !isPreferred(i)
+        SettingsStore.shared.update { $0.setPreferred(name, on) }
     }
 
     @objc func addName() {
@@ -420,7 +438,7 @@ final class BrowserController: NSObject, NSCollectionViewDataSource, NSCollectio
         let item = collectionView.makeItem(withIdentifier: EmojiCell.id, for: indexPath) as! EmojiCell
         let i = sections[indexPath.section].items[indexPath.item]
         let e = EmojiDB.all[i]
-        item.configure(glyph: glyph(i), hidden: isHidden(i), description: e.description, name: label(e.name), controller: self)
+        item.configure(glyph: glyph(i), hidden: isHidden(i), preferred: isPreferred(i), description: e.description, name: label(e.name), controller: self)
         item.isSelected = collectionView.selectionIndexPaths.contains(indexPath)
         return item
     }
@@ -503,12 +521,14 @@ final class EmojiCell: NSCollectionViewItem {
 
     override func loadView() { view = EmojiCellView(frame: NSRect(x: 0, y: 0, width: 44, height: 44)) }
 
-    func configure(glyph: String, hidden: Bool, description: String, name: String, controller: BrowserController) {
+    func configure(glyph: String, hidden: Bool, preferred: Bool, description: String, name: String, controller: BrowserController) {
         cell.glyph = glyph
         cell.hiddenEmoji = hidden
+        cell.preferredEmoji = preferred
         cell.controller = controller
         cell.toolTip = name
-        cell.setAccessibilityLabel(hidden ? "\(description), \(name), hidden" : "\(description), \(name)")
+        let state = hidden ? ", hidden" : preferred ? ", suggested first" : ""
+        cell.setAccessibilityLabel("\(description), \(name)\(state)")
         cell.needsDisplay = true
     }
 
@@ -524,12 +544,16 @@ final class EmojiCell: NSCollectionViewItem {
 final class EmojiCellView: NSView {
     var glyph = ""
     var hiddenEmoji = false
+    var preferredEmoji = false
     var selectedCell = false
     weak var controller: BrowserController?
     private static let font = NSFont.systemFont(ofSize: 30)
     private static let mark: NSImage? = NSImage(systemSymbolName: "eye.slash.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .bold)
             .applying(NSImage.SymbolConfiguration(paletteColors: [.secondaryLabelColor])))
+    private static let star: NSImage? = NSImage(systemSymbolName: "star.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.systemYellow])))
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -559,6 +583,7 @@ final class EmojiCellView: NSView {
             EmojiCellView.mark?.draw(in: NSRect(x: bounds.maxX - 15, y: 4, width: 11, height: 11))
         } else {
             s.draw(at: p)
+            if preferredEmoji { EmojiCellView.star?.draw(in: NSRect(x: bounds.maxX - 15, y: 4, width: 11, height: 11)) }
         }
     }
 

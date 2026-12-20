@@ -74,12 +74,16 @@ public struct Ctx {
     public let builtins: Bool
     /// First aliases of emoji the user hid: never suggested, and `:name:` types through.
     public let hidden: Set<String>
+    /// First aliases of emoji suggested first when the query starts one of their names.
+    public let preferred: Set<String>
     /// Opens and closes a name (`:` by default).
     public let trigger: Character
 
     public init(db: [Emoji], usage: [String: UInt32], skinTone: Int, minQuery: Int,
-                custom: [CustomEntry] = [], builtins: Bool = true, hidden: Set<String> = [], trigger: Character = ":") {
+                custom: [CustomEntry] = [], builtins: Bool = true, hidden: Set<String> = [], preferred: Set<String> = [],
+                trigger: Character = ":") {
         self.hidden = hidden
+        self.preferred = preferred
         self.trigger = trigger
         self.db = db
         self.usage = usage
@@ -134,7 +138,8 @@ public struct Engine {
         let limit = EngineConst.maxRows
         var out = EmojiData.searchCustom(ctx.custom, query, usage: ctx.usage, limit: limit).map(Match.custom)
         if ctx.builtins && out.count < limit {
-            out += EmojiData.search(ctx.db, query, usage: ctx.usage, hidden: ctx.hidden, limit: limit - out.count).map(Match.builtin)
+            out += EmojiData.search(ctx.db, query, usage: ctx.usage, hidden: ctx.hidden, preferred: ctx.preferred,
+                                       limit: limit - out.count).map(Match.builtin)
         }
         return out
     }

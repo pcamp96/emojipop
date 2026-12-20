@@ -349,6 +349,7 @@ enum TestDriver {
                 switch press {
                 case "copy": b.copySelected()
                 case "hide": b.toggleHidden()
+                case "prefer": b.togglePreferred()
                 case "addName": b.addName()
                 case "showAll": b.showAllAgain()
                 default: break
@@ -430,10 +431,12 @@ enum TestDriver {
             "names": b.namesLabel.stringValue,
             "tags": b.tagsLabel.stringValue,
             "hideTitle": b.hideButton.title,
+            "preferTitle": b.preferButton.title,
             "copied": !b.copiedLabel.isHidden,
             "footer": b.footerLabel.stringValue,
             "showAllVisible": !b.showAllButton.isHidden,
             "hidden": SettingsStore.shared.value.hidden,
+            "preferred": SettingsStore.shared.value.preferred,
             "firstResponder": String(describing: type(of: b.window.firstResponder ?? b.window)),
             "sheet": b.window.attachedSheet != nil,
         ]

@@ -157,3 +157,69 @@ final class TriggerTests: XCTestCase {
         XCTAssertNil(CustomShortcuts.nameProblem("`new`", existing: [], trigger: "`"))
     }
 }
+
+final class PreferredEmojiTests: XCTestCase {
+    func ctx(preferred: Set<String>, hidden: Set<String> = [], usage: [String: UInt32] = [:]) -> Ctx {
+        Ctx(db: sharedDB, usage: usage, skinTone: 0, minQuery: 2, hidden: hidden, preferred: preferred)
+    }
+
+    func names(_ q: String, _ c: Ctx) -> [String] {
+        Engine.search(q, c).compactMap { if case .builtin(let i) = $0 { return sharedDB[i].name } else { return nil } }
+    }
+
+    func testOldFileLoadsWithPreferredEmpty() throws {
+        let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"hidden":["joy"]}"#.utf8))
+        XCTAssertEqual(s.preferred, [])
+    }
+
+    func testRoundTripAndCleanLoad() throws {
+        var s = Settings()
+        s.preferred = ["sweat_smile", "tada"]
+        let data = try JSONEncoder().encode(s)
+        XCTAssertEqual(try JSONDecoder().decode(Settings.self, from: data), s)
+        // Sorted, unique, and never also hidden.
+        let loaded = try JSONDecoder().decode(Settings.self, from: Data(#"{"preferred":["b","a","b","joy"],"hidden":["joy"]}"#.utf8))
+        XCTAssertEqual(loaded.preferred, ["a", "b"])
+        XCTAssertEqual(loaded.hidden, ["joy"])
+    }
+
+    func testPreferAndHideExcludeEachOther() {
+        var s = Settings()
+        s.setPreferred("sweat_smile", true)
+        s.setPreferred("joy", true)
+        s.setPreferred("joy", true)
+        XCTAssertEqual(s.preferred, ["joy", "sweat_smile"])
+        s.setHidden("joy", true)
+        XCTAssertEqual(s.preferred, ["sweat_smile"])
+        s.setPreferred("joy", true)
+        XCTAssertEqual(s.hidden, [])
+        s.setPreferred("joy", false)
+        XCTAssertEqual(s.preferred, ["sweat_smile"])
+    }
+
+    func testPreferredComesFirstWhenQueryStartsItsName() {
+        // Without a preference, 😓 :sweat: beats 😅 :sweat_smile:.
+        XCTAssertEqual(names("swe", ctx(preferred: [])).first, "sweat")
+        XCTAssertEqual(names("sweat", ctx(preferred: [])).first, "sweat")
+        let c = ctx(preferred: ["sweat_smile"])
+        XCTAssertEqual(Array(names("swe", c).prefix(2)), ["sweat_smile", "sweat"])
+        XCTAssertEqual(Array(names("sweat", c).prefix(2)), ["sweat_smile", "sweat"])
+        // 😓 is still offered, and :sweat: still inserts it.
+        XCTAssertTrue(names("sweat", c).contains("sweat"))
+        XCTAssertEqual(EmojiData.exactVisible(sharedDB, "sweat", hidden: []).map { sharedDB[$0].name }, "sweat")
+        // A later word of the name doesn't count: :smile still puts 😄 first.
+        XCTAssertEqual(names("smile", c).first, "smile")
+        // Other queries are unchanged.
+        XCTAssertEqual(names("fir", c), names("fir", ctx(preferred: [])))
+    }
+
+    func testPreferredKeepsUsualOrderAmongThemselves() {
+        let c = ctx(preferred: ["sweat_smile", "sweat_drops"], usage: ["sweat_drops": 5])
+        XCTAssertEqual(Array(names("swe", c).prefix(3)), ["sweat_drops", "sweat_smile", "sweat"])
+    }
+
+    func testHiddenWinsIfBothSomehowSet() {
+        let c = ctx(preferred: ["sweat_smile"], hidden: ["sweat_smile"])
+        XCTAssertFalse(names("swe", c).contains("sweat_smile"))
+    }
+}

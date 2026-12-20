@@ -32,6 +32,9 @@ public struct Settings: Codable, Equatable {
     /// First aliases of emoji hidden from suggestions, sorted, no duplicates (design/emoji-browser.md).
     /// Unknown names are kept but ignored.
     public var hidden: [String] = []
+    /// First aliases of emoji suggested first: when what you type starts one of their names, they come
+    /// before the others (design/emoji-browser.md). Sorted, no duplicates; never also in `hidden`.
+    public var preferred: [String] = []
     /// The character that starts (and closes) a name. One of `triggers`; anything else loads as `:`.
     public var trigger = ":"
 
@@ -47,13 +50,23 @@ public struct Settings: Codable, Equatable {
         var set = Set(hidden)
         if on { set.insert(name) } else { set.remove(name) }
         hidden = set.sorted()
+        if on { preferred.removeAll { $0 == name } }
+    }
+
+    /// Marks an emoji to be suggested first, or not, keeping `preferred` sorted and unique.
+    /// Suggesting a hidden emoji first shows it again.
+    public mutating func setPreferred(_ name: String, _ on: Bool) {
+        var set = Set(preferred)
+        if on { set.insert(name) } else { set.remove(name) }
+        preferred = set.sorted()
+        if on { hidden.removeAll { $0 == name } }
     }
 
     enum CodingKeys: String, CodingKey {
         case enabled, skinTone = "skin_tone", minChars = "min_chars", excluded, welcomed, usage, custom
         case customInSkipped = "custom_in_skipped"
         case updateCheck = "update_check", lastUpdateCheck = "last_update_check", notifiedVersion = "notified_version"
-        case hidden, trigger
+        case hidden, preferred, trigger
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -70,6 +83,7 @@ public struct Settings: Codable, Equatable {
         try c.encode(lastUpdateCheck, forKey: .lastUpdateCheck)
         try c.encode(notifiedVersion, forKey: .notifiedVersion)
         try c.encode(hidden, forKey: .hidden)
+        try c.encode(preferred, forKey: .preferred)
         try c.encode(trigger, forKey: .trigger)
     }
 
@@ -88,6 +102,8 @@ public struct Settings: Codable, Equatable {
         lastUpdateCheck = (try? c.decode(Int64.self, forKey: .lastUpdateCheck)) ?? d.lastUpdateCheck
         notifiedVersion = (try? c.decode(String.self, forKey: .notifiedVersion)) ?? d.notifiedVersion
         hidden = Array(Set((try? c.decode([String].self, forKey: .hidden)) ?? [])).sorted()
+        let hiddenSet = Set(hidden)
+        preferred = Array(Set((try? c.decode([String].self, forKey: .preferred)) ?? []).subtracting(hiddenSet)).sorted()
         let t = (try? c.decode(String.self, forKey: .trigger)) ?? d.trigger
         trigger = Settings.triggers.contains(t) ? t : ":"
         // Invalid entries are skipped one by one; the first of two with the same name wins.

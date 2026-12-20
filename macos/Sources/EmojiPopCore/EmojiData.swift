@@ -82,19 +82,22 @@ public enum EmojiData {
     }
 
     /// Best matches for `query`, most relevant first. `usage` boosts emoji the user picks often.
-    /// Hidden emoji (by first alias) are left out.
-    public static func search(_ db: [Emoji], _ query: String, usage: [String: UInt32], hidden: Set<String> = [], limit: Int) -> [Int] {
+    /// Hidden emoji (by first alias) are left out. Preferred emoji come first when the query starts
+    /// one of their names (`swe` and `sweat` for sweat_smile, not `smile`); among them, the usual order.
+    public static func search(_ db: [Emoji], _ query: String, usage: [String: UInt32], hidden: Set<String> = [],
+                              preferred: Set<String> = [], limit: Int) -> [Int] {
         if query.isEmpty { return [] }
-        var hits: [(Int, Int)] = []
+        var hits: [(Bool, Int, Int)] = []
         for (i, e) in db.enumerated() {
             let s = hidden.contains(e.name) ? 0 : score(e, query)
             if s > 0 {
                 let used = Int(min(usage[e.name] ?? 0, 40))
-                hits.append((s + used * 8, i))
+                let first = preferred.contains(e.name) && e.aliases.contains { $0.hasPrefix(query) }
+                hits.append((first, s + used * 8, i))
             }
         }
-        hits.sort { $0.0 != $1.0 ? $0.0 > $1.0 : $0.1 < $1.1 }
-        return hits.prefix(limit).map { $0.1 }
+        hits.sort { $0.0 != $1.0 ? $0.0 : $0.1 != $1.1 ? $0.1 > $1.1 : $0.2 < $1.2 }
+        return hits.prefix(limit).map { $0.2 }
     }
 
     /// Custom entries matching `query`, best first; ties keep the user's order.

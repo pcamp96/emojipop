@@ -17,7 +17,7 @@ same shortcodes, search ranking, settings and skipped apps and sites.
   x.com and twitter.com are skipped by default; add any app or website in Settings.
 - Lives in the menu bar: **Settings…**, **Enabled** and **Quit EmojiPop**. While the Settings window is open, EmojiPop also shows in the Dock (and ⌘-Tab); closing Settings (or pressing ⌘Q) takes it out again. Quit from the menu bar menu or the Dock icon.
 - **Browse emoji** (menu bar menu): every emoji with its names, searchable, so you can find one by looking, copy
-  it, give it your own name, or hide it from suggestions.
+  it, give it your own name, hide it from suggestions, or suggest it first.
 - **Text expansion**: mark one of your shortcuts **Expand as soon as I type the name** and typing `kkem` (any name
   you pick) inserts your text, no colon needed.
 - Optional update check: if you say yes when asked, EmojiPop looks for a new version once a day and tells you.
@@ -92,7 +92,7 @@ a browser get the original file, so GIFs stay animated. Plain-text fields (a tex
 
 Settings live in `~/Library/Application Support/EmojiPop/settings.json`, with the same field names as the
 Windows `settings.json` (`enabled`, `skin_tone`, `min_chars`, `excluded`, `welcomed`, `usage`, `custom`,
-`custom_in_skipped`, `hidden`, `trigger`, and per shortcut `expand`; see [design/](../design/)). On the Mac,
+`custom_in_skipped`, `hidden`, `preferred`, `trigger`, and per shortcut `expand`; see [design/](../design/)). On the Mac,
 app entries are bundle IDs or app names instead of `.exe` names. A Windows entry like `slack.exe` still works
 as the app name `slack`.
 
@@ -107,10 +107,13 @@ knows, in color, grouped by category, with your skin tone applied.
 
 - **Search** (focused when it opens) filters as you type: shortcodes are ranked like the popup (`fir` puts 🔥
   first), and words of the description and gemoji's tags match too (`tears` finds 😂). Colons are ignored; every
-  word must match. The menu next to it shows one category, or **Hidden**.
+  word must match. The menu next to it shows one category, **Suggested first** or **Hidden**.
 - Click an emoji or use the arrow keys (↓ from the search box moves into the grid). The panel on the right shows it
   large with its description, every shortcode and its tags, and:
   - **Copy emoji** (also Return, ⌘C or a double-click) puts it on the clipboard.
+  - **Suggest first** / **Don't suggest first**. When what you type is the start of one of the emoji's names, it
+    comes before the other matches (`:swe` and `:sweat` both list 😅 before 😓 once 😅 is suggested first). The
+    others stay in the list. Marked with a small star in the grid. Suggesting a hidden emoji first shows it again.
   - **Hide from suggestions** / **Show in suggestions** (also Delete). Hidden emoji never appear in the popup, and
     typing their full `:name:` types through. They stay in the window, faded with a small eye-slash mark. Your own
     shortcuts to a hidden emoji keep working, and usage counts are kept.
@@ -118,7 +121,8 @@ knows, in color, grouped by category, with your skin tone applied.
 - The footer counts hidden emoji; **Show all again** brings them all back (after asking).
 - Esc clears the search, then closes the window.
 
-Hidden emoji are stored in `settings.json` as `hidden`, a sorted list of each emoji's first shortcode (`["joy"]`).
+Hidden emoji are stored in `settings.json` as `hidden`, a sorted list of each emoji's first shortcode (`["joy"]`),
+and emoji suggested first as `preferred`, in the same form.
 
 ## Update check (opt-in)
 
