@@ -21,8 +21,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 NOTES=""
 if [[ "${1:-}" == "--publish" ]]; then
-  NOTES=$(cd "$(dirname "${2:?--publish needs a release notes file}")" && pwd)/$(basename "$2")
-  [[ -s "$NOTES" ]] || { echo "Release notes $NOTES are missing or empty." >&2; exit 1; }
+  [[ -s "${2:-}" ]] || { echo "--publish needs a release notes file (missing or empty: ${2:-none given})." >&2; exit 1; }
+  NOTES=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 elif [[ $# -gt 0 ]]; then
   echo "Usage: scripts/release-mac.sh [--publish notes.md]" >&2
   exit 1
