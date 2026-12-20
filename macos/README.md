@@ -215,7 +215,19 @@ swift test                         # unit tests (engine, search, settings, short
 scripts/build-app.sh               # build/EmojiPop.app, arm64, signed with your Developer ID identity
 UNSIGNED=1 scripts/build-app.sh    # the same with an ad-hoc signature
 cd .. && scripts/release-mac.sh    # tests, app, notarization, macos/dist/EmojiPop.dmg, verification
+scripts/release-mac.sh --publish notes.md   # the same, then ships the release for Mac and Windows
 ```
+
+### Shipping a release
+
+One command ships both platforms. Bump `macos/VERSION` and the Windows version (`Cargo.toml`, `Cargo.lock`,
+`app.rc`, `app.manifest`) to the same number, commit and push to `main`, write the release notes, then run
+`scripts/release-mac.sh --publish notes.md`. After the usual build and checks it tags `vX.Y.Z`, creates a draft
+GitHub release with the DMG, runs the **Release Windows** workflow on GitHub Actions (builds and tests x64 and
+ARM64, signs with Azure Trusted Signing through OIDC, builds the signed installer and attaches the three Windows
+files), publishes the release once all four files are there, and pushes `docs/version.json` so the apps' update
+check offers it. Everything it needs (clean tree, pushed, matching versions, new tag, notarization) is checked
+before the build; if a later step fails, the release stays a draft and nobody is notified.
 
 `scripts/release-mac.sh` signs with the first "Developer ID Application" identity in the keychain (or
 `SIGN_IDENTITY`). The app uses the hardened runtime and needs no entitlements (it isn't sandboxed, so the update check needs no

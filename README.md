@@ -164,6 +164,11 @@ UNSIGNED=1 scripts/release.sh      # dist/EmojiPop.exe, EmojiPop-arm64.exe and E
 scripts/release.sh                 # the same, signed with Azure Trusted Signing
 ```
 
+Releases don't need a Windows PC: `scripts/release-mac.sh --publish notes.md` on the Mac ships both platforms, and
+the Windows files are built, signed and attached by the **Release Windows** workflow
+([.github/workflows/release-windows.yml](.github/workflows/release-windows.yml)). See
+[Shipping a release](macos/README.md#shipping-a-release).
+
 The ARM64 build needs `rustup target add aarch64-pc-windows-msvc` and the Visual Studio "MSVC ARM64 build tools"
 component. CI builds and tests both architectures natively ([.github/workflows/windows.yml](.github/workflows/windows.yml)).
 The installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
