@@ -8,7 +8,7 @@ name: Release Windows
 # Signing uses Azure Trusted Signing with no stored password: the release job runs in the `release`
 # environment (only main may use it), and Azure trusts GitHub's OIDC token for exactly that environment
 # (app registration "emojipop-github-signing", federated credential
-# repo:pcamp96/emojipop:environment:release). Its only role is Artifact Signing Certificate Profile Signer
+# repo:pcamp96@621721/emojipop@1500988683:environment:release, GitHub's ID-based subject). Its only role is Artifact Signing Certificate Profile Signer
 # on the patrick-personal certificate profile. Secrets: AZURE_CLIENT_ID and AZURE_TENANT_ID for the login,
 # and AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT and AZURE_SIGNING_PROFILE with the values from
 # scripts/signing.local.env. upload=false builds and signs without touching the release.
