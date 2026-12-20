@@ -236,6 +236,9 @@ h2 { font-family: var(--display); font-size: clamp(30px, 3.6vw, 40px); line-heig
 .skiplist .kind { font: 400 13px/1 var(--mono); color: var(--muted); }
 .skiplist .add { color: var(--text-2); }
 .skiplist-cap { margin-top: 12px; font-size: 14px; color: var(--muted); }
+.shot { margin: 0; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: var(--shadow); outline: 1px solid var(--line); }
+.shot figcaption { margin-top: 12px; font-size: 14px; color: var(--muted); }
 
 /* Privacy */
 .figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin: 0 0 48px; }
@@ -423,6 +426,21 @@ footer { padding: 48px 0 64px; color: var(--muted); font-size: 14px; }
           <dd>On Windows, an installer with no admin prompt that uninstalls cleanly. On a Mac, drag it to Applications and a welcome window walks you through two permissions.</dd>
         </div>
       </dl>
+    </div>
+  </section>
+
+  <section id="first">
+    <div class="wrap split">
+      <div class="section-head">
+        <h2>Put the one you want first</h2>
+        <p>Pick an emoji in Browse emoji and choose Suggest first. Whenever what you type is the start of its name, it leads the list, and the rest stay right below it.</p>
+        <p>Mark 😅 and <span class="sc">:swe</span> shows it ahead of 😓 without hiding either one. <span class="sc">:sweat:</span> with the closing colon still types 😓.</p>
+      </div>
+      <figure class="shot">
+        <img src="media/suggest-first.png" width="1520" height="730" loading="lazy" decoding="async"
+          alt="The Browse emoji window searching for sweat. Grinning face with sweat is selected, has a small gold star, and the button reads Don't suggest first.">
+        <figcaption>Browse emoji on a Mac, with 😅 marked Suggest first</figcaption>
+      </figure>
     </div>
   </section>
 

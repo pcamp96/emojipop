@@ -93,6 +93,8 @@ before 😓 (`:sweat:` with the closing colon still inserts 😓). `:smile` isn'
 stays first there. These emoji get a small star in the browser and are listed under **Suggested first** in the
 category menu.
 
+![Browse emoji searching for sweat, with grinning face with sweat marked Suggest first](assets/suggest-first.png)
+
 ## Updates
 
 EmojiPop asks once whether it may check for updates. If you say yes, it fetches
