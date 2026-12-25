@@ -2,6 +2,9 @@ name: macOS
 
 on:
   push:
+    # Branches only: GitHub ignores the paths filter for tags, so every release
+    # tag rebuilt the commit its branch push had just built.
+    branches: ["**"]
     paths: ["macos/**", "data/**", "scripts/release-mac.sh", ".github/workflows/macos.yml"]
   pull_request:
     paths: ["macos/**", "data/**", "scripts/release-mac.sh", ".github/workflows/macos.yml"]
